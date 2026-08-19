@@ -3,6 +3,26 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=920">
+<script>
+// A fixed viewport width forces desktop-style layout on mobile, but doesn't come with
+// an automatic "zoom to fit the screen" — the browser needs a specific scale number,
+// and the right number is different for every device. This computes it from the
+// actual screen width at load time, so the page opens already fitted full-width
+// instead of zoomed in, while still leaving pinch-zoom free to zoom in further.
+(function () {
+  var LAYOUT_WIDTH = 920;
+  var meta = document.querySelector('meta[name="viewport"]');
+  function fitToWidth() {
+    var scale = window.innerWidth / LAYOUT_WIDTH;
+    if (meta) {
+      meta.setAttribute('content', 'width=' + LAYOUT_WIDTH + ', initial-scale=' + scale + ', minimum-scale=' + scale + ', maximum-scale=5');
+    }
+  }
+  fitToWidth();
+  window.addEventListener('resize', fitToWidth);
+  window.addEventListener('orientationchange', fitToWidth);
+})();
+</script>
 <title>Weather Log</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Archivo:wght@400;500;600;700&family=Courier+Prime:wght@400;700&display=swap" rel="stylesheet">
