@@ -49,31 +49,48 @@
   <hr class="rule">
 
   <section>
-    <div class="split-row">
-      <div class="split-col">
-        <div class="sec-head"><span class="num">01</span><h2>Current Conditions</h2><span class="sec-updated">&mdash; Updated <span id="updated">&hellip;</span></span></div>
-        <div class="hero hero-2">
-          <div class="hero-stat">
-            <div class="label">Temperature</div>
-            <div class="value" id="current-temp">&hellip;</div>
-          </div>
-          <div class="hero-stat">
-            <div class="label">Dew Point</div>
-            <div class="value" id="current-dew">&hellip;</div>
-          </div>
-        </div>
+    <div class="sec-head"><span class="num">01</span><h2>Current Conditions + Trend</h2><span class="sec-updated">&mdash; Updated <span id="updated">&hellip;</span></span></div>
+    <div class="trend-block">
+      <div class="trend-divider-overlay trend-divider-overlay-main" aria-hidden="true"><span></span></div>
+      <div class="trend-header-row">
+        <span class="label trend-header-main">Now &rarr; Next Extrema</span>
+        <span class="label trend-header-sub">Subsequent Extrema</span>
       </div>
-      <div class="split-col">
-        <div class="sec-head"><span class="num">02</span><h2>Next 24hrs</h2></div>
-        <table class="mini-table">
-          <thead>
-            <tr><th></th><th>High</th><th>Low</th></tr>
-          </thead>
-          <tbody>
-            <tr><th>Temp</th><td id="forecast-high">&hellip;</td><td id="forecast-low">&hellip;</td></tr>
-            <tr><th>Dew</th><td id="forecast-high-dew">&hellip;</td><td id="forecast-low-dew">&hellip;</td></tr>
-          </tbody>
-        </table>
+      <div class="value trend-row">
+        <span class="trend-tag">Temperature</span>
+        <span class="trend-zone-value" id="trend-current">&hellip;</span>
+        <span class="trend-zone-mid">
+          <svg id="trend-arrow" class="trend-arrow-svg" viewBox="0 0 40 24" width="40" height="24">
+            <polygon points="8,3 34,12 8,21" fill="currentColor"/>
+          </svg>
+          <span class="trend-phrase" id="trend-phrase">&hellip;</span>
+        </span>
+        <span class="trend-zone-other-wrap">
+          <span class="trend-zone-value" id="trend-target">&hellip;</span>
+          <span class="trend-other-time" id="trend-target-time">&hellip;</span>
+        </span>
+        <span class="trend-zone-other-wrap trend-zone-divided">
+          <span class="trend-zone-value trend-zone-other" id="trend-other">&hellip;</span>
+          <span class="trend-other-time" id="trend-other-time">&hellip;</span>
+        </span>
+      </div>
+      <div class="value trend-row trend-row-second">
+        <span class="trend-tag">Dew Point</span>
+        <span class="trend-zone-value" id="trend-dew-current">&hellip;</span>
+        <span class="trend-zone-mid">
+          <svg id="trend-dew-arrow" class="trend-arrow-svg" viewBox="0 0 40 24" width="40" height="24">
+            <polygon points="8,3 34,12 8,21" fill="currentColor"/>
+          </svg>
+          <span class="trend-phrase" id="trend-dew-phrase">&hellip;</span>
+        </span>
+        <span class="trend-zone-other-wrap">
+          <span class="trend-zone-value" id="trend-dew-target">&hellip;</span>
+          <span class="trend-other-time" id="trend-dew-target-time">&hellip;</span>
+        </span>
+        <span class="trend-zone-other-wrap trend-zone-divided">
+          <span class="trend-zone-value trend-zone-other" id="trend-dew-other">&hellip;</span>
+          <span class="trend-other-time" id="trend-dew-other-time">&hellip;</span>
+        </span>
       </div>
     </div>
   </section>
@@ -81,7 +98,7 @@
   <hr class="rule">
 
   <section>
-    <div class="sec-head"><span class="num">03</span><h2>Temperature, Dew Point &amp; Precipitation</h2></div>
+    <div class="sec-head"><span class="num">02</span><h2>Temperature, Dew Point &amp; Precipitation</h2></div>
     <div class="legend">
       <span><span class="swatch" style="border-color:#b3502f"></span>Temperature</span>
       <span><span class="swatch dashed" style="border-color:#7a4f96"></span>Dew point</span>
@@ -94,19 +111,74 @@
   <hr class="rule">
 
   <section>
+    <div class="sec-head"><span class="num">03</span><h2>Previous Extrema</h2></div>
+    <div class="trend-block">
+      <div class="trend-divider-overlay trend-divider-overlay-prev" aria-hidden="true"><span></span></div>
+      <div class="prev-extrema-header">
+        <span class="label"></span>
+        <span class="label">Past 0&ndash;24h</span>
+        <span class="label">Past 24&ndash;48h</span>
+        <span class="label prev-extrema-divided">Past 48h</span>
+      </div>
+      <div class="value trend-row prev-extrema-row">
+        <span class="trend-tag">Temp</span>
+        <span class="prev-extrema-pair">
+          <span class="prev-extrema-val" id="prev-temp-24h-high">&hellip;</span>
+          <span class="prev-extrema-sep">/</span>
+          <span class="prev-extrema-val" id="prev-temp-24h-low">&hellip;</span>
+        </span>
+        <span class="prev-extrema-pair">
+          <span class="prev-extrema-val" id="prev-temp-48h-high">&hellip;</span>
+          <span class="prev-extrema-sep">/</span>
+          <span class="prev-extrema-val" id="prev-temp-48h-low">&hellip;</span>
+        </span>
+        <span class="prev-extrema-solo prev-extrema-divided">
+          <span class="prev-extrema-label">Precip. Total</span>
+          <span class="prev-extrema-val" id="prev-precip-48h">&hellip;</span>
+        </span>
+      </div>
+      <div class="value trend-row prev-extrema-row trend-row-second">
+        <span class="trend-tag">Dew</span>
+        <span class="prev-extrema-pair">
+          <span class="prev-extrema-val" id="prev-dew-24h-high">&hellip;</span>
+          <span class="prev-extrema-sep">/</span>
+          <span class="prev-extrema-val" id="prev-dew-24h-low">&hellip;</span>
+        </span>
+        <span class="prev-extrema-pair">
+          <span class="prev-extrema-val" id="prev-dew-48h-high">&hellip;</span>
+          <span class="prev-extrema-sep">/</span>
+          <span class="prev-extrema-val" id="prev-dew-48h-low">&hellip;</span>
+        </span>
+        <span class="prev-extrema-solo prev-extrema-divided">
+          <span class="prev-extrema-label">Pressure</span>
+          <span class="prev-extrema-val" id="prev-pressure-cat">&hellip;</span>
+        </span>
+      </div>
+    </div>
+  </section>
+
+  <hr class="rule">
+
+  <section>
     <div class="sec-head"><span class="num">04</span><h2>Instruments</h2></div>
     <div class="tiles">
       <div class="tile" data-tile="feels"><span class="tile-label">Feels like</span><span class="tile-value">&hellip;</span></div>
       <div class="tile" data-tile="normal">
-        <span class="tile-label">Vs. 5yr avg high</span>
+        <span class="tile-label">vs. 5yr average</span>
         <span class="tile-value">&hellip;</span>
       </div>
       <div class="tile" data-tile="humidity"><span class="tile-label">Humidity</span><span class="tile-value">&hellip;</span></div>
-      <div class="tile" data-tile="precipTotal"><span class="tile-label">Precip. total, today</span><span class="tile-value">&hellip;</span></div>
-      <div class="tile" data-tile="uv"><span class="tile-label">UV index</span><span class="tile-value">&hellip;</span></div>
+      <div class="tile" data-tile="pressure">
+        <span class="tile-label">Pressure</span>
+        <span class="tile-value">&hellip;</span>
+      </div>
+      <div class="tile" data-tile="uv">
+        <span class="tile-label">UV index</span>
+        <span class="tile-value">&hellip;</span>
+      </div>
       <div class="tile" data-tile="visibility"><span class="tile-label">Visibility</span><span class="tile-value">&hellip;</span></div>
       <div class="tile" data-tile="wind"><span class="tile-label">Wind</span><span class="tile-value">&hellip;</span></div>
-      <div class="tile" data-tile="pressure"><span class="tile-label">Pressure</span><span class="tile-value">&hellip;</span></div>
+      <div class="tile" data-tile="windGusts"><span class="tile-label">Wind gusts</span><span class="tile-value">&hellip;</span></div>
       <div class="tile" data-tile="sunrise"><span class="tile-label">Sunrise</span><span class="tile-value">&hellip;</span></div>
       <div class="tile" data-tile="sunset"><span class="tile-label">Sunset</span><span class="tile-value">&hellip;</span></div>
       <div class="tile" data-tile="moonrise"><span class="tile-label">Moonrise</span><span class="tile-value">&hellip;</span></div>
@@ -116,7 +188,7 @@
         <span class="tile-main"><span class="tile-value">&hellip;</span><span class="tile-sub"></span></span>
       </div>
       <div class="tile" data-tile="aqi">
-        <span class="tile-label">Air quality, US AQI</span>
+        <span class="tile-label">Air quality</span>
         <span class="tile-main"><span class="tile-value">&hellip;</span><span class="tile-sub"></span></span>
       </div>
     </div>
@@ -131,7 +203,7 @@
         <div class="tb-cell"><span class="tb-label">Rev</span><span class="tb-value">A</span></div>
       </div>
     </div>
-    <p class="foot-note">Current temperature comes from the GFS+HRRR blend — HRRR's rapid, observation&#8209;nudged updates track right&#8209;now conditions more tightly than a medium&#8209;range product. Today's high/low, next 24h, use NOAA's National Blend of Models instead, bias&#8209;corrected against real station observations, which suits a forecast better than a nowcast. Chart, precipitation probability, and remaining instruments run on <a href="https://open-meteo.com" target="_blank" rel="noopener">Open&#8209;Meteo's</a> GFS+HRRR blend. Air quality also from Open&#8209;Meteo. Moon rise/set/phase computed locally from standard low&#8209;precision lunar formulas. &ldquo;Vs. average high&rdquo; compares today's forecast high to the 5&#8209;year average for this calendar date. Dew point is shown rather than WBGT, since it's directly modeled. Expect some drift from any single other app &mdash; every provider blends and corrects differently, more so in complex terrain with fewer nearby stations.</p>
+    <p class="foot-note">Temperature, dew point, and their high/low/trend figures all come from the same GFS+HRRR blend driving the chart, so the numbers always agree with what the line is doing. Precipitation probability and remaining instruments run on the same source. Air quality from <a href="https://open-meteo.com" target="_blank" rel="noopener">Open&#8209;Meteo</a>. Moon rise/set/phase computed locally from standard low&#8209;precision lunar formulas. &ldquo;vs. 5yr average&rdquo; compares today's forecast high to the 5&#8209;year average for this calendar date. Dew point is shown rather than WBGT, since it's directly modeled. Expect some drift from any single other app &mdash; every provider blends and corrects differently, more so in complex terrain with fewer nearby stations.</p>
   </footer>
 
 </div>

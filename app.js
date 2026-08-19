@@ -103,12 +103,29 @@ const COMPASS = ['N','NNE','NE','ENE','E','ESE','SE','SSE','S','SSW','SW','WSW',
 const compass = (deg) => COMPASS[Math.round(deg / 22.5) % 16];
 function aqiInfo(v) {
   if (v == null) return { label: '\u2014', color: 'var(--muted)' };
-  if (v <= 50) return { label: 'Good', color: 'var(--good)' };
-  if (v <= 100) return { label: 'Moderate', color: 'var(--amber)' };
+  if (v <= 50) return { label: 'Good', color: 'var(--olive)' };
+  if (v <= 100) return { label: 'Moderate', color: '#c9932f' };
   if (v <= 150) return { label: 'Unhealthy for sensitive groups', color: '#e08a3c' };
-  if (v <= 200) return { label: 'Unhealthy', color: 'var(--bad)' };
+  if (v <= 200) return { label: 'Unhealthy', color: 'var(--rust)' };
   if (v <= 300) return { label: 'Very unhealthy', color: '#a24fbf' };
   return { label: 'Hazardous', color: '#7a1f2b' };
+}
+// Breakpoints follow common household-barometer convention: below ~29.8 inHg reads as
+// unsettled/low, above ~30.2 as fair/high, in between as unremarkable/medium.
+function pressureInfo(inHg) {
+  if (inHg == null) return { label: '\u2014', color: 'var(--muted)' };
+  if (inHg < 29.80) return { label: 'Low', color: 'var(--slate)' };
+  if (inHg > 30.20) return { label: 'High', color: 'var(--olive)' };
+  return { label: 'Medium', color: 'var(--ink-soft)' };
+}
+// Standard EPA/WHO UV Index categories.
+function uvInfo(uv) {
+  if (uv == null) return { label: '\u2014', color: 'var(--muted)' };
+  if (uv <= 2) return { label: 'Low', color: 'var(--olive)' };
+  if (uv <= 5) return { label: 'Moderate', color: '#c9932f' };
+  if (uv <= 7) return { label: 'High', color: 'var(--rust)' };
+  if (uv <= 10) return { label: 'Very high', color: '#a24fbf' };
+  return { label: 'Extreme', color: '#7a1f2b' };
 }
 function localParts(date, tz) {
   const parts = new Intl.DateTimeFormat('en-US', { timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', hour12: false }).formatToParts(date);
@@ -125,6 +142,28 @@ function fmtHourLabel(iso) {
   const months = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
   const ampm = hh === 0 ? '12a' : hh < 12 ? `${hh}a` : hh === 12 ? '12p' : `${hh - 12}p`;
   return `${months[m - 1]} ${d} ${ampm}`;
+}
+// Compact hour-of-day only ("6a", "3p"), no date — for tight spaces like the trend row.
+function fmtHourOnly(iso) {
+  const hh = Number(iso.split('T')[1].split(':')[0]);
+  return hh === 0 ? '12a' : hh < 12 ? `${hh}a` : hh === 12 ? '12p' : `${hh - 12}p`;
+}
+// Finds the max and min — and which timestamp each occurred at — in one pass over a
+// slice of a series, so a displayed extreme and its "when" always trace to the same
+// underlying reading rather than being computed from two different sources.
+function extremeWithTime(series, times, startIdx, count) {
+  let maxV = null, maxI = null, minV = null, minI = null;
+  const end = Math.min(startIdx + count, series.length);
+  for (let i = startIdx; i < end; i++) {
+    const v = series[i];
+    if (v == null) continue;
+    if (maxV == null || v > maxV) { maxV = v; maxI = i; }
+    if (minV == null || v < minV) { minV = v; minI = i; }
+  }
+  return {
+    high: maxV, highTime: maxI != null ? times[maxI] : null,
+    low: minV, lowTime: minI != null ? times[minI] : null,
+  };
 }
 function fmtClock(iso, tz) {
   const d = new Date(iso);
@@ -148,19 +187,13 @@ async function loadLocation(loc) {
     + `&temperature_unit=fahrenheit&wind_speed_unit=mph&precipitation_unit=inch&pressure_unit=inHg`
     + `&models=gfs_seamless`
     + `&past_days=2&forecast_days=5`
-    + `&hourly=temperature_2m,apparent_temperature,dew_point_2m,relative_humidity_2m,precipitation_probability,precipitation,visibility,uv_index,wind_speed_10m,wind_direction_10m,pressure_msl`
+    + `&hourly=temperature_2m,apparent_temperature,dew_point_2m,relative_humidity_2m,precipitation_probability,precipitation,visibility,uv_index,wind_speed_10m,wind_direction_10m,wind_gusts_10m,pressure_msl`
     + `&daily=temperature_2m_max,temperature_2m_min,precipitation_sum,uv_index_max,sunrise,sunset`;
   const aqURL = `https://air-quality-api.open-meteo.com/v1/air-quality?latitude=${loc.lat}&longitude=${loc.lon}&timezone=auto&hourly=us_aqi`;
-  // NOAA's National Blend of Models: bias-corrected against real station observations
-  // (including sparse rural networks), used just for the headline current/high/low —
-  // it doesn't carry every field (no UV, no visibility), so the chart stays on gfs_seamless.
-  const nbmURL = `${base}?latitude=${loc.lat}&longitude=${loc.lon}&timezone=auto`
-    + `&temperature_unit=fahrenheit&models=ncep_nbm_conus&forecast_days=4&hourly=temperature_2m`;
 
-  const [forecast, air, nbm] = await Promise.all([
+  const [forecast, air] = await Promise.all([
     fetchJSON(forecastURL),
     fetchJSON(aqURL).catch(() => null),
-    fetchJSON(nbmURL).catch(() => null),
   ]);
 
   const now = new Date();
@@ -180,15 +213,7 @@ async function loadLocation(loc) {
   const moonIll = getMoonIllumination(now);
   const moonTimes = getMoonTimes(now, loc.lat, loc.lon, loc.tz);
 
-  // Line up NBM's own hourly.time index with "now" the same way, since it's a separate call.
-  let nbmTemps = null;
-  if (nbm && nbm.hourly && nbm.hourly.temperature_2m) {
-    let nbmIdx = nbm.hourly.time.indexOf(nowKey);
-    if (nbmIdx === -1) nbmIdx = Math.max(0, nbm.hourly.time.findIndex((t) => t >= nowKey));
-    nbmTemps = { series: nbm.hourly.temperature_2m, idx: nbmIdx };
-  }
-
-  const result = { loc, forecast, nowIdx, todayIdx, aqiNow, moonIll, moonTimes, nbmTemps, fetchedAt: now };
+  const result = { loc, forecast, nowIdx, todayIdx, aqiNow, moonIll, moonTimes, fetchedAt: now };
   loadClimateNormal(loc, now, todayIdx, forecast).then((dev) => {
     result.normalDeviation = dev;
     if (state.active === loc.key) renderNormalDeviation(dev);
@@ -225,6 +250,127 @@ async function loadClimateNormal(loc, now, todayIdx, forecast) {
 }
 
 /* ---------- rendering ---------- */
+// Deadband below which a couple hours' worth of change counts as "flat" rather than
+// forcing a definite up/down call on essentially-noise-level movement.
+// A "swing" of at least this many degrees is required to confirm a genuine reversal —
+// small enough to catch real daily highs/lows, large enough to ignore hour-to-hour noise.
+const SWING_THRESHOLD = 2.0;
+// How far back/forward to search for confirmed turning points.
+const TREND_LOOKBACK_HOURS = 48;
+const TREND_LOOKAHEAD_HOURS = 72;
+
+// Finds the next confirmed turning point walking forward (or backward) from startIdx.
+// A turning point is confirmed once the series has moved `threshold` away from a running
+// extreme that itself moved away from the *other* running extreme first — i.e. a genuine
+// reversal, not noise. This finds the actual next/previous peak or trough in the curve,
+// which is a different (and more correct) thing than "the max/min of a fixed window" —
+// a fixed window can report a value from a bigger, more distant swing while skipping
+// right past a smaller, nearer reversal that's actually the next one chronologically.
+function findTurningPoint(series, times, startIdx, boundExclusive, threshold, backward) {
+  const step = backward ? -1 : 1;
+  const inRange = (i) => (backward ? i > boundExclusive : i < boundExclusive);
+  const first = series[startIdx];
+  if (first == null) return null;
+  let runMax = first, runMaxIdx = startIdx;
+  let runMin = first, runMinIdx = startIdx;
+  let i = startIdx + step;
+  while (inRange(i) && i >= 0 && i < series.length) {
+    const v = series[i];
+    if (v != null) {
+      if (v > runMax) { runMax = v; runMaxIdx = i; }
+      if (v < runMin) { runMin = v; runMinIdx = i; }
+      const maxIsLater = backward ? runMaxIdx < runMinIdx : runMaxIdx > runMinIdx;
+      const minIsLater = backward ? runMinIdx < runMaxIdx : runMinIdx > runMaxIdx;
+      if (maxIsLater && (runMax - v) >= threshold) {
+        return { type: 'high', value: runMax, index: runMaxIdx, time: times[runMaxIdx] };
+      }
+      if (minIsLater && (v - runMin) >= threshold) {
+        return { type: 'low', value: runMin, index: runMinIdx, time: times[runMinIdx] };
+      }
+    }
+    i += step;
+  }
+  return null;
+}
+// Walks forward repeatedly to collect up to `count` sequential turning points — e.g. the
+// next one and the one after that.
+function findNextTurningPoints(series, times, startIdx, boundExclusive, threshold, count) {
+  const results = [];
+  let idx = startIdx;
+  while (results.length < count) {
+    const tp = findTurningPoint(series, times, idx, boundExclusive, threshold, false);
+    if (!tp) break;
+    results.push(tp);
+    idx = tp.index;
+  }
+  return results;
+}
+
+function renderTrendRow(currentId, arrowId, phraseId, targetId, targetTimeId, otherId, otherTimeId, series, times, nowIdx, colorFn) {
+  const currentEl = document.getElementById(currentId);
+  const arrowEl = document.getElementById(arrowId);
+  const phraseEl = document.getElementById(phraseId);
+  const targetEl = document.getElementById(targetId);
+  const targetTimeEl = document.getElementById(targetTimeId);
+  const otherEl = document.getElementById(otherId);
+  const otherTimeEl = document.getElementById(otherTimeId);
+
+  const currentVal = series[nowIdx];
+  const prev = findTurningPoint(series, times, nowIdx, Math.max(0, nowIdx - TREND_LOOKBACK_HOURS), SWING_THRESHOLD, true);
+  const nexts = findNextTurningPoints(
+    series, times, nowIdx, Math.min(series.length, nowIdx + TREND_LOOKAHEAD_HOURS), SWING_THRESHOLD, 2,
+  );
+  const next = nexts[0] || null;
+  const subsequent = nexts[1] || null;
+
+  let dir, target, targetTime, other, otherTime;
+  if (!next) {
+    dir = 'flat'; target = currentVal; targetTime = null; other = null; otherTime = null;
+  } else {
+    // Which extreme we're heading toward is exactly the next confirmed turning point's
+    // type — true whether we're mid-slope (the ordinary case) or sitting right at a peak
+    // or trough ourselves (see below), so this one line covers both.
+    dir = next.type === 'high' ? 'up' : 'down';
+    target = next.value; targetTime = next.time;
+    other = subsequent ? subsequent.value : null;
+    otherTime = subsequent ? subsequent.time : null;
+    // If the previous and next turning points are the SAME type (both lows, or both
+    // highs), a continuous curve alternating high-low-high-low means we must currently be
+    // sitting at the sandwiched extreme of the OPPOSITE type right now, rather than
+    // partway between two different ones — i.e. we're genuinely "at" a high or low.
+    if (prev && prev.type === next.type) {
+      const atType = prev.type === 'low' ? 'high' : 'low';
+      phraseEl.textContent = `At ${atType}, ${dir === 'up' ? 'rising' : 'falling'} to`;
+    } else {
+      phraseEl.textContent = `Trending ${dir} to`;
+    }
+  }
+  if (dir === 'flat') phraseEl.textContent = 'Holding near';
+
+  currentEl.textContent = fmt(currentVal, '\u00b0');
+  currentEl.style.color = currentVal == null ? '' : colorFn(currentVal);
+  targetEl.textContent = fmt(target, '\u00b0');
+  targetEl.style.color = target == null ? '' : colorFn(target);
+  targetTimeEl.textContent = targetTime ? fmtHourOnly(targetTime) : '';
+  otherEl.textContent = fmt(other, '\u00b0');
+  otherEl.style.color = other == null ? '' : colorFn(other);
+  otherTimeEl.textContent = otherTime ? fmtHourOnly(otherTime) : '';
+
+  // Arrow SVG points right by default; rotate toward upper-right when rising,
+  // lower-right when falling, and leave it horizontal when flat.
+  const rotation = dir === 'up' ? -30 : dir === 'down' ? 30 : 0;
+  arrowEl.style.transform = `rotate(${rotation}deg)`;
+}
+
+function setExtremaPair(highId, lowId, extreme, colorFn, unit = '\u00b0', decimals = 0) {
+  const highEl = document.getElementById(highId);
+  const lowEl = document.getElementById(lowId);
+  highEl.textContent = fmt(extreme.high, unit, decimals);
+  highEl.style.color = extreme.high == null ? '' : colorFn(extreme.high);
+  lowEl.textContent = fmt(extreme.low, unit, decimals);
+  lowEl.style.color = extreme.low == null ? '' : colorFn(extreme.low);
+}
+
 function renderNormalDeviation(dev) {
   const el = document.querySelector('[data-tile="normal"]');
   if (!el) return;
@@ -241,70 +387,74 @@ function setActiveTab(key) {
 }
 
 function showLoading() {
-  document.getElementById('current-temp').textContent = '\u2026';
+  document.getElementById('trend-current').textContent = '\u2026';
 }
 
 function render(d) {
-  const { loc, forecast, nowIdx, todayIdx, aqiNow, moonIll, moonTimes, nbmTemps } = d;
+  const { loc, forecast, nowIdx, todayIdx, aqiNow, moonIll, moonTimes } = d;
   document.getElementById('updated').textContent = d.fetchedAt.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
 
   const h = forecast.hourly;
 
   // "Current temperature" should always match the chart's "now" point, so it comes from
-  // the same GFS+HRRR series as the chart — HRRR's rapid, observation-nudged updates track
-  // right-now conditions more tightly than NBM, which is tuned for medium-range accuracy.
-  const currentTempVal = h.temperature_2m[nowIdx];
-  const currentTempEl = document.getElementById('current-temp');
-  currentTempEl.textContent = fmt(currentTempVal, '\u00b0', 1);
-  currentTempEl.style.color = currentTempVal == null ? '' : tempToColor(currentTempVal);
+  // the same GFS+HRRR series as the chart. (Displayed inside the Current Conditions +
+  // Trend row itself, via renderTrendRow below, which reads it straight from the series.)
 
-  const currentDewVal = h.dew_point_2m[nowIdx];
-  const currentDewEl = document.getElementById('current-dew');
-  currentDewEl.textContent = fmt(currentDewVal, '\u00b0', 1);
-  currentDewEl.style.color = currentDewVal == null ? '' : dewToColor(currentDewVal);
+  // Trending: finds the actual next confirmed turning point in the curve (and the one
+  // after that), not just the max/min of a fixed window — see renderTrendRow for why
+  // that distinction matters.
+  renderTrendRow('trend-current', 'trend-arrow', 'trend-phrase', 'trend-target', 'trend-target-time', 'trend-other', 'trend-other-time',
+    h.temperature_2m, h.time, nowIdx, tempToColor);
+  renderTrendRow('trend-dew-current', 'trend-dew-arrow', 'trend-dew-phrase', 'trend-dew-target', 'trend-dew-target-time', 'trend-dew-other', 'trend-dew-other-time',
+    h.dew_point_2m, h.time, nowIdx, dewToColor);
 
-  // Rolling 24h window from "now" — not the midnight-to-midnight calendar day, which can
-  // show a low that already happened hours ago instead of tonight's upcoming low.
-  // High/low prefer NBM (bias-corrected against real station observations) when available.
-  const tempSeries = nbmTemps ? nbmTemps.series : h.temperature_2m;
-  const tempNowIdx = nbmTemps ? nbmTemps.idx : nowIdx;
-  const window24 = tempSeries.slice(tempNowIdx, tempNowIdx + 25).filter((v) => v != null);
-  const high24 = window24.length ? Math.max(...window24) : null;
-  const low24 = window24.length ? Math.min(...window24) : null;
-  const highEl = document.getElementById('forecast-high');
-  const lowEl = document.getElementById('forecast-low');
-  highEl.textContent = fmt(high24, '\u00b0');
-  highEl.style.color = high24 == null ? '' : tempToColor(high24);
-  lowEl.textContent = fmt(low24, '\u00b0');
-  lowEl.style.color = low24 == null ? '' : tempToColor(low24);
+  // Previous Extrema: the mirror image of the Trend row, looking backward instead of
+  // forward — the actual high/low over the last 24h, and over the 24h before that
+  // (24-48h ago), pulled straight from the past_days=2 history already in the hourly
+  // arrays rather than anything forecast.
+  const temp24hAgo = extremeWithTime(h.temperature_2m, h.time, Math.max(0, nowIdx - 24), 24);
+  const temp48hAgo = extremeWithTime(h.temperature_2m, h.time, Math.max(0, nowIdx - 48), 24);
+  const dew24hAgo = extremeWithTime(h.dew_point_2m, h.time, Math.max(0, nowIdx - 24), 24);
+  const dew48hAgo = extremeWithTime(h.dew_point_2m, h.time, Math.max(0, nowIdx - 48), 24);
+  setExtremaPair('prev-temp-24h-high', 'prev-temp-24h-low', temp24hAgo, tempToColor);
+  setExtremaPair('prev-temp-48h-high', 'prev-temp-48h-low', temp48hAgo, tempToColor);
+  setExtremaPair('prev-dew-24h-high', 'prev-dew-24h-low', dew24hAgo, dewToColor);
+  setExtremaPair('prev-dew-48h-high', 'prev-dew-48h-low', dew48hAgo, dewToColor);
 
-  // Same 24h window, independently, for dew point's own high/low.
-  const dewWindow24 = h.dew_point_2m.slice(nowIdx, nowIdx + 25).filter((v) => v != null);
-  const dewHigh24 = dewWindow24.length ? Math.max(...dewWindow24) : null;
-  const dewLow24 = dewWindow24.length ? Math.min(...dewWindow24) : null;
-  const highDewEl = document.getElementById('forecast-high-dew');
-  const lowDewEl = document.getElementById('forecast-low-dew');
-  highDewEl.textContent = fmt(dewHigh24, '\u00b0');
-  highDewEl.style.color = dewHigh24 == null ? '' : dewToColor(dewHigh24);
-  lowDewEl.textContent = fmt(dewLow24, '\u00b0');
-  lowDewEl.style.color = dewLow24 == null ? '' : dewToColor(dewLow24);
+  // 48h trailing precipitation total, alongside the Previous Extrema rows rather than
+  // in Instruments — actual measured/modeled hourly precipitation, summed, not forecast.
+  const precip48hWindow = h.precipitation.slice(Math.max(0, nowIdx - 48), nowIdx);
+  const precip48h = precip48hWindow.reduce((sum, v) => sum + (v || 0), 0);
+  document.getElementById('prev-precip-48h').textContent = fmt(precip48h, ' in', 2);
+
+  // Current pressure category, reused here (Dew row's fourth column) exactly as
+  // computed for the Instruments tile below, so the two can't ever disagree.
+  const pressureVal = h.pressure_msl[nowIdx];
+  const pressure = pressureInfo(pressureVal);
+  document.getElementById('prev-pressure-cat').textContent = pressure.label;
 
   const vis = h.visibility[nowIdx];
   const tiles = {
     feels: fmt(h.apparent_temperature[nowIdx], '\u00b0'),
-    uv: fmt(h.uv_index[nowIdx], '', 1),
-    precipTotal: fmt(forecast.daily.precipitation_sum[todayIdx], ' in', 2),
     humidity: fmt(h.relative_humidity_2m[nowIdx], '%'),
     visibility: vis == null ? '\u2014' : fmt(vis / 1609.34, ' mi', 1),
     sunrise: forecast.daily.sunrise[todayIdx] ? fmtClock(forecast.daily.sunrise[todayIdx]) : '\u2014',
     sunset: forecast.daily.sunset[todayIdx] ? fmtClock(forecast.daily.sunset[todayIdx]) : '\u2014',
     wind: h.wind_speed_10m[nowIdx] == null ? '\u2014' : `${fmt(h.wind_speed_10m[nowIdx])} mph ${compass(h.wind_direction_10m[nowIdx] || 0)}`,
-    pressure: fmt(h.pressure_msl[nowIdx], ' inHg', 2),
+    windGusts: fmt(h.wind_gusts_10m[nowIdx], ' mph'),
   };
   Object.entries(tiles).forEach(([key, val]) => {
     const el = document.querySelector(`[data-tile="${key}"] .tile-value`);
     if (el) el.textContent = val;
   });
+
+  const uvVal = h.uv_index[nowIdx];
+  const uv = uvInfo(uvVal);
+  const uvEl = document.querySelector('[data-tile="uv"] .tile-value');
+  uvEl.textContent = uvVal == null ? '\u2014' : `${fmt(uvVal, '', 1)} (${uv.label})`;
+
+  const pressureEl = document.querySelector('[data-tile="pressure"]');
+  pressureEl.querySelector('.tile-value').textContent = pressure.label;
 
   const aqi = aqiInfo(aqiNow);
   const aqiEl = document.querySelector('[data-tile="aqi"]');
@@ -447,11 +597,15 @@ function tempToColor(f, alpha = 1) {
   return `rgba(${rgb[0]},${rgb[1]},${rgb[2]},${alpha})`;
 }
 
-// Dew point uses the same gradient as temperature, but clamped to a 45-75°F window —
-// anything at or beyond either end just holds that boundary's color rather than
-// continuing to shift, since dew point rarely approaches temperature's full range.
+// Dew point uses the same gradient as temperature, but remapped rather than clamped:
+// dew's 40-75°F range is rescaled onto temperature's 15-86°F range, so dew point reaches
+// the gradient's dark-red end at 75° (a genuinely oppressive dew point) rather than just
+// the narrow blue-to-orange slice temperature itself shows in that same 40-75° window.
 function dewToColor(f, alpha = 1) {
-  return tempToColor(Math.max(45, Math.min(75, f)), alpha);
+  const DEW_MIN = 40, DEW_MAX = 75, TEMP_MIN = 15, TEMP_MAX = 86;
+  const clamped = Math.max(DEW_MIN, Math.min(DEW_MAX, f));
+  const frac = (clamped - DEW_MIN) / (DEW_MAX - DEW_MIN);
+  return tempToColor(TEMP_MIN + frac * (TEMP_MAX - TEMP_MIN), alpha);
 }
 
 // Canonical identity color + unit for each series, used by the tooltip and reused
@@ -536,12 +690,6 @@ function drawComboChart(d) {
   const dews = forecast.hourly.dew_point_2m;
   const tooltipOrder = { Temperature: 0, 'Dew point': 1, 'Precip. %': 2, 'Accum. precip': 3 };
 
-  // Precomputed per-index color arrays for the hover dots. A scriptable function here
-  // was landing on a stale/default color in practice, so index-mapped arrays — which
-  // Chart.js resolves directly with no context-callback ambiguity — replace it.
-  const tempHoverColors = temps.map((v) => (v == null ? 'rgba(179,80,47,1)' : tempToColor(v)));
-  const dewHoverColors = dews.map((v) => (v == null ? 'rgba(122,79,150,1)' : dewToColor(v)));
-
   state.charts.combo = new Chart(ctx, {
     type: 'line',
     data: {
@@ -553,14 +701,13 @@ function drawComboChart(d) {
           borderColor: 'rgba(74,144,194,0.65)', backgroundColor: 'rgba(74,144,194,0.20)',
           borderWidth: 1, tension: 0.25, fill: 'origin', spanGaps: false,
           pointStyle: 'circle', pointRadius: 0, pointHoverRadius: 3.5,
-          pointHoverBackgroundColor: '#4a90c2', pointHoverBorderColor: '#fffcf2', pointHoverBorderWidth: 1.5,
+          pointHoverBackgroundColor: '#f2ecdc', pointHoverBorderColor: '#2a2520', pointHoverBorderWidth: 1.5,
         },
         {
           label: 'Temperature', data: temps, yAxisID: 'y',
-          borderWidth: 2.25, tension: 0.3, fill: false,
+          borderWidth: 3, tension: 0.3, fill: false,
           pointStyle: 'circle', pointRadius: 0, pointHoverRadius: 4,
-          pointHoverBackgroundColor: tempHoverColors,
-          pointHoverBorderColor: '#fffcf2', pointHoverBorderWidth: 1.5,
+          pointHoverBackgroundColor: '#f2ecdc', pointHoverBorderColor: '#2a2520', pointHoverBorderWidth: 1.5,
           borderColor: '#b3502f',
           segment: {
             borderColor: (ctx2) => {
@@ -573,9 +720,8 @@ function drawComboChart(d) {
         {
           label: 'Dew point', data: dews, yAxisID: 'y',
           borderWidth: 1.5, borderDash: [3, 3], tension: 0.3, fill: false,
-          pointStyle: 'circle', pointRadius: 0, pointHoverRadius: 3.5,
-          pointHoverBackgroundColor: dewHoverColors,
-          pointHoverBorderColor: '#fffcf2', pointHoverBorderWidth: 1.5,
+          pointStyle: 'circle', pointRadius: 0, pointHoverRadius: 4,
+          pointHoverBackgroundColor: '#f2ecdc', pointHoverBorderColor: '#2a2520', pointHoverBorderWidth: 1.5,
           borderColor: '#7a4f96',
           segment: {
             borderColor: (ctx2) => {
@@ -587,9 +733,9 @@ function drawComboChart(d) {
         },
         {
           label: 'Accum. precip', data: cumulative, yAxisID: 'y2',
-          borderWidth: 1.25, borderDash: [1, 2], tension: 0, fill: false,
+          borderWidth: 1.25, borderDash: [1, 2], borderCapStyle: 'round', tension: 0, fill: false,
           pointStyle: 'circle', pointRadius: 0, pointHoverRadius: 3.5,
-          pointHoverBackgroundColor: '#1f4a66', pointHoverBorderColor: '#fffcf2', pointHoverBorderWidth: 1.5,
+          pointHoverBackgroundColor: '#f2ecdc', pointHoverBorderColor: '#2a2520', pointHoverBorderWidth: 1.5,
           ...fadeBefore('#1f4a66', 'rgba(31,74,102,0.4)'),
         },
       ],
@@ -653,7 +799,7 @@ function init() {
       if (state.active === loc.key) render(d);
     }).catch((err) => {
       console.error(err);
-      if (state.active === loc.key) document.getElementById('current-temp').textContent = 'err';
+      if (state.active === loc.key) document.getElementById('trend-current').textContent = 'err';
     });
   });
 }
