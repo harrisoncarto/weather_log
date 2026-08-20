@@ -97,16 +97,16 @@ header.top { margin-bottom: 8px; }
 .synopsis-layout { display: flex; align-items: stretch; gap: 16px; }
 .synopsis-icon-col {
   flex: 0 0 96px; display: flex; flex-direction: column; align-items: center;
-  padding-right: 16px; border-right: 1px solid var(--rule);
+  padding-right: 16px;
 }
-.synopsis-icon-col .label { text-align: center; }
-.condition-icon { flex: 1; width: 100%; min-height: 0; display: flex; align-items: center; justify-content: center; }
-.condition-icon svg { width: 44px; height: 88px; }
-.trend-block { position: relative; flex: 1; min-width: 0; }
-.trend-block .label {
+.synopsis-layout .label {
   font-size: 11px; letter-spacing: 0.1em; text-transform: uppercase; color: var(--muted);
   margin-bottom: 8px; font-family: var(--font-head); font-weight: 600; line-height: 1.4;
 }
+.condition-icon { flex: 1; width: 100%; min-height: 0; display: flex; align-items: center; justify-content: center; }
+.condition-icon svg { width: 44px; height: 88px; }
+.trend-block { position: relative; flex: 1; min-width: 0; }
+.synopsis-icon-col .label { text-align: center; margin: 0; }
 /* One continuous divider spanning the full block height, rather than a separate
    border-left per row that leaves visible gaps at the margins between rows. Positioned
    via an absolutely-positioned grid using the *exact same* column template as the real
