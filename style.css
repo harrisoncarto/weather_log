@@ -90,7 +90,19 @@ header.top { margin-bottom: 8px; }
 /* Plain full-width container — this used to be paired with "Next 24hrs" in a two-column
    split, but the trend layout needs more room than a half-width column gives, so both
    sections are full-width now. */
-.trend-block { position: relative; }
+/* ---------- synopsis icon column ---------- */
+/* A single merged cell to the left of the Temperature/Dew Point rows — one shared
+   "current conditions" icon rather than a per-row value, so it lives outside the
+   trend-block's own grid instead of trying to row-span inside it. */
+.synopsis-layout { display: flex; align-items: stretch; gap: 16px; }
+.synopsis-icon-col {
+  flex: 0 0 96px; display: flex; flex-direction: column; align-items: center;
+  padding-right: 16px; border-right: 1px solid var(--rule);
+}
+.synopsis-icon-col .label { text-align: center; }
+.condition-icon { flex: 1; width: 100%; min-height: 0; display: flex; align-items: center; justify-content: center; }
+.condition-icon svg { width: 44px; height: 88px; }
+.trend-block { position: relative; flex: 1; min-width: 0; }
 .trend-block .label {
   font-size: 11px; letter-spacing: 0.1em; text-transform: uppercase; color: var(--muted);
   margin-bottom: 8px; font-family: var(--font-head); font-weight: 600; line-height: 1.4;

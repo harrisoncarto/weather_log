@@ -70,16 +70,21 @@
 
   <section>
     <div class="sec-head"><span class="num">01</span><h2>Synopsis</h2><span class="sec-updated">&mdash; Updated <span id="updated">&hellip;</span></span></div>
-    <div class="trend-block">
-      <div class="trend-divider-overlay trend-divider-overlay-main" aria-hidden="true"><span class="div-4"></span><span class="div-5"></span></div>
-      <div class="trend-header-row">
-        <span class="label"></span>
+    <div class="synopsis-layout">
+      <div class="synopsis-icon-col">
         <span class="label">Current<br>Conditions</span>
-        <span class="label"></span>
-        <span class="label synopsis-cell">Next<br>Extrema</span>
-        <span class="label synopsis-cell">Subsequent<br>Extrema</span>
+        <div class="condition-icon" id="condition-icon"></div>
       </div>
-      <div class="value trend-row">
+      <div class="trend-block">
+        <div class="trend-divider-overlay trend-divider-overlay-main" aria-hidden="true"><span class="div-4"></span><span class="div-5"></span></div>
+        <div class="trend-header-row">
+          <span class="label"></span>
+          <span class="label"></span>
+          <span class="label"></span>
+          <span class="label synopsis-cell">Next<br>Extrema</span>
+          <span class="label synopsis-cell">Subsequent<br>Extrema</span>
+        </div>
+        <div class="value trend-row">
         <span class="trend-tag">Temperature</span>
         <span class="trend-zone-value" id="trend-current">&hellip;</span>
         <span class="trend-status" id="trend-status">&hellip;</span>
@@ -104,6 +109,7 @@
           <span class="trend-zone-value trend-zone-other" id="trend-dew-other">&hellip;</span>
           <span class="trend-other-time" id="trend-dew-other-time">&hellip;</span>
         </span>
+      </div>
       </div>
     </div>
   </section>

@@ -182,7 +182,8 @@ async function loadLocation(loc) {
     + `&temperature_unit=fahrenheit&wind_speed_unit=mph&precipitation_unit=inch&pressure_unit=inHg`
     + `&models=gfs_seamless`
     + `&past_days=2&forecast_days=5`
-    + `&hourly=temperature_2m,apparent_temperature,dew_point_2m,relative_humidity_2m,precipitation_probability,precipitation,visibility,uv_index,wind_speed_10m,wind_direction_10m,wind_gusts_10m,pressure_msl`
+    + `&hourly=temperature_2m,apparent_temperature,dew_point_2m,relative_humidity_2m,precipitation_probability,precipitation,visibility,uv_index,wind_speed_10m,wind_direction_10m,wind_gusts_10m,pressure_msl,weather_code,is_day`
+    + `&current=weather_code,is_day,wind_speed_10m`
     + `&daily=temperature_2m_max,temperature_2m_min,precipitation_sum,uv_index_max,sunrise,sunset`;
   const aqURL = `https://air-quality-api.open-meteo.com/v1/air-quality?latitude=${loc.lat}&longitude=${loc.lon}&timezone=auto&hourly=us_aqi`;
 
@@ -403,11 +404,233 @@ function showLoading() {
   document.getElementById('trend-current').textContent = '\u2026';
 }
 
+/* ---------- current-conditions icon (Synopsis column) ---------- */
+// Icons are drawn in a 60x120 viewBox (twice as tall as wide, to fill the icon column)
+// using a handful of small generator functions rather than hand-picked coordinates for
+// every ray/star/drop, so the thirteen conditions stay visually consistent. Colors come
+// from the app's own CSS vars, except rain/sleet drops, which reuse the same blue as
+// the "Precip. %" chart legend swatch — same meaning, same color, in both places.
+const RAIN_COLOR = '#4a90c2';
+
+function rayBurst(cx, cy, innerR, baseLen, extraLen, color) {
+  return [0, 45, 90, 135, 180, 225, 270, 315].map((deg) => {
+    const rad = (deg * Math.PI) / 180;
+    // extraLen is scaled by |sin| so vertical rays reach further than horizontal ones —
+    // deliberately anisotropic, to fill the tall frame instead of just centering a
+    // circular burst that leaves the top/bottom thirds empty.
+    const outer = innerR + baseLen + extraLen * Math.abs(Math.sin(rad));
+    const x1 = (cx + innerR * Math.cos(rad)).toFixed(1), y1 = (cy + innerR * Math.sin(rad)).toFixed(1);
+    const x2 = (cx + outer * Math.cos(rad)).toFixed(1), y2 = (cy + outer * Math.sin(rad)).toFixed(1);
+    return `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="${color}" stroke-width="2.2" stroke-linecap="round"/>`;
+  }).join('');
+}
+function sunGlyph(cx, cy, r, innerR, baseLen, extraLen, color) {
+  return `<circle cx="${cx}" cy="${cy}" r="${r}" fill="${color}" fill-opacity="0.14" stroke="${color}" stroke-width="2.2"/>`
+    + rayBurst(cx, cy, innerR, baseLen, extraLen, color);
+}
+function moonGlyph(cx, cy, rOuter, rInner, color, opacity) {
+  return `<path d="M${cx},${cy - rOuter} A${rOuter},${rOuter} 0 1,0 ${cx},${cy + rOuter} `
+    + `A${rInner},${rInner} 0 1,1 ${cx},${cy - rOuter} Z" fill="${color}" fill-opacity="${opacity == null ? 0.18 : opacity}" stroke="${color}" stroke-width="2"/>`;
+}
+function starGlyph(cx, cy, arm, color) {
+  return `<line x1="${cx - arm}" y1="${cy}" x2="${cx + arm}" y2="${cy}" stroke="${color}" stroke-width="1.4" stroke-linecap="round"/>`
+    + `<line x1="${cx}" y1="${cy - arm}" x2="${cx}" y2="${cy + arm}" stroke="${color}" stroke-width="1.4" stroke-linecap="round"/>`;
+}
+// A 3-lobe, flat-bottomed cloud silhouette local to a 56x30 box; positioned per-icon via
+// translate()+scale() below. stroke-width divides by scale so the drawn line stays a
+// consistent ~2.2px regardless of how big or small the cloud is scaled to.
+const CLOUD_PATH = 'M8,30 C2,30 0,25 0,20 C0,15 5,11 10,11 C11,11 12,11.2 13,11.6 '
+  + 'C14,4 22,0 30,0 C39,0 46,4 48,12 C49,12 50,11.8 51,11.8 C55,12 56,17 56,22 C56,27 52,30 46,30 Z';
+function cloudGlyph(x, y, scale, fillColor, fillOpacity, strokeColor) {
+  return `<g transform="translate(${x},${y}) scale(${scale})">`
+    + `<path d="${CLOUD_PATH}" fill="${fillColor}" fill-opacity="${fillOpacity}" stroke="${strokeColor}" stroke-width="${(2.2 / scale).toFixed(2)}"/></g>`;
+}
+function raindrop(cx, cy, len, color) {
+  const dx = len * 0.32, dy = len * 0.95;
+  const x1 = (cx - dx / 2).toFixed(1), y1 = (cy - dy / 2).toFixed(1);
+  const x2 = (cx + dx / 2).toFixed(1), y2 = (cy + dy / 2).toFixed(1);
+  return `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="${color}" stroke-width="2.2" stroke-linecap="round"/>`;
+}
+function snowflake(cx, cy, r, color) {
+  return [0, 60, 120].map((deg) => {
+    const rad = (deg * Math.PI) / 180;
+    const x1 = (cx - r * Math.cos(rad)).toFixed(1), y1 = (cy - r * Math.sin(rad)).toFixed(1);
+    const x2 = (cx + r * Math.cos(rad)).toFixed(1), y2 = (cy + r * Math.sin(rad)).toFixed(1);
+    return `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="${color}" stroke-width="1.4" stroke-linecap="round"/>`;
+  }).join('');
+}
+function hailDot(cx, cy, r, color) {
+  return `<circle cx="${cx}" cy="${cy}" r="${r}" fill="${color}"/>`;
+}
+function boltGlyph(cx, topY, height, color) {
+  const w = height * 0.35;
+  const pts = [
+    [cx + w * 0.3, topY],
+    [cx - w * 0.5, topY + height * 0.55],
+    [cx + w * 0.1, topY + height * 0.55],
+    [cx - w * 0.3, topY + height],
+  ].map(([x, y]) => `${x.toFixed(1)},${y.toFixed(1)}`).join(' ');
+  return `<polyline points="${pts}" fill="none" stroke="${color}" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>`;
+}
+function windSwoosh(cx, y, w, color) {
+  const x0 = (cx - w / 2).toFixed(1), x1 = (cx + w / 2).toFixed(1);
+  return `<path d="M${x0},${y} Q${(cx - w * 0.15).toFixed(1)},${y - 8} ${(cx + w * 0.1).toFixed(1)},${y - 2} `
+    + `T${x1},${y + 4}" fill="none" stroke="${color}" stroke-width="2.2" stroke-linecap="round"/>`;
+}
+function fogRow(cx, y, w, color) {
+  const x0 = (cx - w / 2).toFixed(1), x1 = (cx + w / 2).toFixed(1);
+  return `<line x1="${x0}" y1="${y}" x2="${x1}" y2="${y}" stroke="${color}" stroke-width="2.2" stroke-linecap="round"/>`;
+}
+function svgWrap(inner) {
+  return `<svg viewBox="0 0 60 120" aria-hidden="true">${inner}</svg>`;
+}
+
+const CONDITION_ICONS = {
+  // Full-height sunburst — no cloud to compete for space, so the rays themselves fill
+  // the frame (see rayBurst's anisotropic scaling).
+  clearDay: svgWrap(sunGlyph(30, 60, 12, 14, 6, 30, 'var(--rust)')),
+
+  // Moon roughly centered, stars scattered through the open sky above and below it.
+  clearNight: svgWrap(
+    moonGlyph(30, 55, 16, 11, 'var(--slate)')
+    + starGlyph(12, 15, 4, 'var(--muted)') + starGlyph(46, 18, 4, 'var(--muted)')
+    + starGlyph(50, 55, 4, 'var(--muted)') + starGlyph(9, 58, 4, 'var(--muted)')
+    + starGlyph(14, 102, 4, 'var(--muted)') + starGlyph(43, 107, 4, 'var(--muted)'),
+  ),
+
+  // Cloud drawn last with a solid paper fill so it occludes the lower rays/moon behind
+  // it, same trick as the original 4-icon version.
+  partlyCloudyDay: svgWrap(
+    sunGlyph(30, 30, 10, 12, 5, 12, 'var(--rust)')
+    + cloudGlyph(1, 58, 1.03, 'var(--paper)', 1, 'var(--ink-soft)'),
+  ),
+  partlyCloudyNight: svgWrap(
+    moonGlyph(30, 30, 12, 8, 'var(--slate)')
+    + starGlyph(10, 15, 3.5, 'var(--muted)') + starGlyph(50, 18, 3.5, 'var(--muted)')
+    + cloudGlyph(1, 58, 1.03, 'var(--paper)', 1, 'var(--ink-soft)'),
+  ),
+
+  // No sun/moon at all — three overlapping cloud layers of different sizes/depths
+  // instead, reading as a thick, unbroken bank of cloud rather than a single puff.
+  overcast: svgWrap(
+    cloudGlyph(6, 15, 0.8, 'var(--ink-soft)', 0.08, 'var(--ink-soft)')
+    + cloudGlyph(0, 50, 1.05, 'var(--ink-soft)', 0.12, 'var(--ink-soft)')
+    + cloudGlyph(8, 78, 0.6, 'var(--ink-soft)', 0.1, 'var(--ink-soft)'),
+  ),
+
+  // Cloud on top ~third, raindrops filling the remaining space in a 3x4 grid.
+  rain: svgWrap(
+    cloudGlyph(1, 8, 1.05, 'var(--ink-soft)', 0.1, 'var(--ink-soft)')
+    + [[14, 50], [30, 50], [46, 50], [14, 68], [30, 68], [46, 68], [14, 86], [30, 86], [46, 86], [14, 104], [30, 104], [46, 104]]
+      .map(([x, y]) => raindrop(x, y, 12, RAIN_COLOR)).join(''),
+  ),
+
+  // Denser cloud, a lightning bolt taking up most of the remaining height, with a
+  // couple of raindrops for context rather than a full grid (the bolt is the focus).
+  thunderstorm: svgWrap(
+    cloudGlyph(1, 6, 1.05, 'var(--ink-soft)', 0.16, 'var(--ink-soft)')
+    + boltGlyph(30, 42, 55, 'var(--rust)')
+    + raindrop(14, 60, 10, RAIN_COLOR) + raindrop(46, 75, 10, RAIN_COLOR),
+  ),
+
+  // Same cloud-on-top layout as rain, but a 3x3 grid of snowflakes below.
+  snow: svgWrap(
+    cloudGlyph(1, 8, 1.05, 'var(--ink-soft)', 0.1, 'var(--ink-soft)')
+    + [[15, 52], [30, 52], [45, 52], [15, 74], [30, 74], [45, 74], [15, 96], [30, 96], [45, 96]]
+      .map(([x, y]) => snowflake(x, y, 6, 'var(--slate)')).join(''),
+  ),
+
+  // Same layout again, but each grid cell alternates rain / hail / snow so the mix
+  // reads clearly rather than picking one stand-in symbol.
+  sleet: svgWrap(
+    cloudGlyph(1, 8, 1.05, 'var(--ink-soft)', 0.1, 'var(--ink-soft)')
+    + raindrop(15, 52, 10, RAIN_COLOR) + hailDot(30, 52, 3.2, 'var(--slate)') + snowflake(45, 52, 5, 'var(--slate)')
+    + snowflake(15, 76, 5, 'var(--slate)') + raindrop(30, 76, 10, RAIN_COLOR) + hailDot(45, 76, 3.2, 'var(--slate)')
+    + hailDot(15, 100, 3.2, 'var(--slate)') + snowflake(30, 100, 5, 'var(--slate)') + raindrop(45, 100, 10, RAIN_COLOR),
+  ),
+
+  // Small sun/moon up top (wind is the point here, not the sky), three descending
+  // gust-swoosh lines below, each a bit narrower than the last.
+  windyDay: svgWrap(
+    sunGlyph(30, 26, 9, 11, 4, 10, 'var(--rust)')
+    + windSwoosh(30, 65, 50, 'var(--ink-soft)') + windSwoosh(30, 85, 42, 'var(--ink-soft)') + windSwoosh(30, 105, 34, 'var(--ink-soft)'),
+  ),
+  windyNight: svgWrap(
+    moonGlyph(30, 26, 10, 7, 'var(--slate)')
+    + windSwoosh(30, 65, 50, 'var(--ink-soft)') + windSwoosh(30, 85, 42, 'var(--ink-soft)') + windSwoosh(30, 105, 34, 'var(--ink-soft)'),
+  ),
+
+  // A faded, ray-less sun/moon glimpse (fog obscures it, so no burst) over five
+  // varying-width fog bands filling the rest of the frame.
+  fogDay: svgWrap(
+    '<circle cx="30" cy="20" r="9" fill="var(--rust)" fill-opacity="0.22" stroke="var(--rust)" stroke-width="1.6" stroke-opacity="0.5"/>'
+    + fogRow(30, 42, 46, 'var(--muted)') + fogRow(30, 60, 54, 'var(--muted)') + fogRow(30, 78, 40, 'var(--muted)')
+    + fogRow(30, 96, 50, 'var(--muted)') + fogRow(30, 112, 36, 'var(--muted)'),
+  ),
+  fogNight: svgWrap(
+    moonGlyph(30, 20, 9, 6, 'var(--slate)', 0.15)
+    + fogRow(30, 42, 46, 'var(--muted)') + fogRow(30, 60, 54, 'var(--muted)') + fogRow(30, 78, 40, 'var(--muted)')
+    + fogRow(30, 96, 50, 'var(--muted)') + fogRow(30, 112, 36, 'var(--muted)'),
+  ),
+};
+
+// WMO weather codes (what Open-Meteo's weather_code actually returns) collapsed down
+// to the handful of buckets our icon set distinguishes. Freezing drizzle/rain (56/57,
+// 66/67) route to "sleet" rather than "rain" since icy precip is the wintry-mix case,
+// not the plain-rain one.
+const WEATHER_CODE_GROUP = {
+  0: 'clear', 1: 'partlyCloudy', 2: 'partlyCloudy', 3: 'overcast',
+  45: 'fog', 48: 'fog',
+  51: 'rain', 53: 'rain', 55: 'rain',
+  56: 'sleet', 57: 'sleet',
+  61: 'rain', 63: 'rain', 65: 'rain',
+  66: 'sleet', 67: 'sleet',
+  71: 'snow', 73: 'snow', 75: 'snow', 77: 'snow',
+  80: 'rain', 81: 'rain', 82: 'rain',
+  85: 'snow', 86: 'snow',
+  95: 'thunderstorm', 96: 'thunderstorm', 99: 'thunderstorm',
+};
+const WINDY_MPH = 20;
+
+// Picks one of the thirteen icons from the weather code (which distinguishes rain vs.
+// snow vs. fog vs. storm directly, unlike a cloud-cover percentage) crossed with
+// day/night. Wind speed only comes into play when the sky is otherwise clear or
+// partly cloudy — active precipitation, fog, or a storm always wins over "windy",
+// since that's the more useful thing to show. Reads the live `current` nowcast (see
+// the note in render() about why current/hourly are allowed to disagree); falls back
+// to the hourly series at nowIdx if `current` didn't come back.
+function pickConditionIcon(current, h, nowIdx) {
+  let code, isDay, wind;
+  if (current && current.weather_code != null) {
+    code = current.weather_code; isDay = current.is_day !== 0; wind = current.wind_speed_10m;
+  } else {
+    code = h.weather_code ? h.weather_code[nowIdx] : 0;
+    isDay = h.is_day ? h.is_day[nowIdx] !== 0 : true;
+    wind = h.wind_speed_10m ? h.wind_speed_10m[nowIdx] : null;
+  }
+  const group = WEATHER_CODE_GROUP[code] || 'clear';
+  if (group === 'clear' || group === 'partlyCloudy') {
+    if (wind != null && wind >= WINDY_MPH) return isDay ? 'windyDay' : 'windyNight';
+    return group === 'clear' ? (isDay ? 'clearDay' : 'clearNight') : (isDay ? 'partlyCloudyDay' : 'partlyCloudyNight');
+  }
+  if (group === 'fog') return isDay ? 'fogDay' : 'fogNight';
+  return group; // overcast, rain, snow, sleet, thunderstorm all map 1:1
+}
+
+function renderConditionIcon(current, h, nowIdx) {
+  const el = document.getElementById('condition-icon');
+  if (!el) return;
+  const key = pickConditionIcon(current, h, nowIdx);
+  el.innerHTML = CONDITION_ICONS[key] || CONDITION_ICONS.clearDay;
+}
+
 function render(d) {
   const { loc, forecast, nowIdx, todayIdx, aqiNow, moonIll, moonTimes } = d;
   document.getElementById('updated').textContent = d.fetchedAt.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
 
   const h = forecast.hourly;
+
+  renderConditionIcon(forecast.current, h, nowIdx);
 
   // "Current temperature" should always match the chart's "now" point, so it comes from
   // the same GFS+HRRR series as the chart. (Displayed inside the Current Conditions +
