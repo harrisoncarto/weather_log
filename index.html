@@ -69,27 +69,25 @@
   <hr class="rule">
 
   <section>
-    <div class="sec-head"><span class="num">01</span><h2>Current Conditions + Trend</h2><span class="sec-updated">&mdash; Updated <span id="updated">&hellip;</span></span></div>
+    <div class="sec-head"><span class="num">01</span><h2>Synopsis</h2><span class="sec-updated">&mdash; Updated <span id="updated">&hellip;</span></span></div>
     <div class="trend-block">
-      <div class="trend-divider-overlay trend-divider-overlay-main" aria-hidden="true"><span></span></div>
+      <div class="trend-divider-overlay trend-divider-overlay-main" aria-hidden="true"><span class="div-4"></span><span class="div-5"></span></div>
       <div class="trend-header-row">
-        <span class="label trend-header-main">Now &rarr; Next Extrema</span>
-        <span class="label trend-header-sub">Subsequent Extrema</span>
+        <span class="label"></span>
+        <span class="label">Current<br>Conditions</span>
+        <span class="label"></span>
+        <span class="label synopsis-cell">Next<br>Extrema</span>
+        <span class="label synopsis-cell">Subsequent<br>Extrema</span>
       </div>
       <div class="value trend-row">
         <span class="trend-tag">Temperature</span>
         <span class="trend-zone-value" id="trend-current">&hellip;</span>
-        <span class="trend-zone-mid">
-          <svg id="trend-arrow" class="trend-arrow-svg" viewBox="0 0 40 24" width="40" height="24">
-            <polygon points="8,3 34,12 8,21" fill="currentColor"/>
-          </svg>
-          <span class="trend-phrase" id="trend-phrase">&hellip;</span>
-        </span>
-        <span class="trend-zone-other-wrap">
+        <span class="trend-status" id="trend-status">&hellip;</span>
+        <span class="trend-zone-other-wrap synopsis-cell">
           <span class="trend-zone-value" id="trend-target">&hellip;</span>
           <span class="trend-other-time" id="trend-target-time">&hellip;</span>
         </span>
-        <span class="trend-zone-other-wrap trend-zone-divided">
+        <span class="trend-zone-other-wrap synopsis-cell">
           <span class="trend-zone-value trend-zone-other" id="trend-other">&hellip;</span>
           <span class="trend-other-time" id="trend-other-time">&hellip;</span>
         </span>
@@ -97,17 +95,12 @@
       <div class="value trend-row trend-row-second">
         <span class="trend-tag">Dew Point</span>
         <span class="trend-zone-value" id="trend-dew-current">&hellip;</span>
-        <span class="trend-zone-mid">
-          <svg id="trend-dew-arrow" class="trend-arrow-svg" viewBox="0 0 40 24" width="40" height="24">
-            <polygon points="8,3 34,12 8,21" fill="currentColor"/>
-          </svg>
-          <span class="trend-phrase" id="trend-dew-phrase">&hellip;</span>
-        </span>
-        <span class="trend-zone-other-wrap">
+        <span class="trend-status" id="trend-dew-status">&hellip;</span>
+        <span class="trend-zone-other-wrap synopsis-cell">
           <span class="trend-zone-value" id="trend-dew-target">&hellip;</span>
           <span class="trend-other-time" id="trend-dew-target-time">&hellip;</span>
         </span>
-        <span class="trend-zone-other-wrap trend-zone-divided">
+        <span class="trend-zone-other-wrap synopsis-cell">
           <span class="trend-zone-value trend-zone-other" id="trend-dew-other">&hellip;</span>
           <span class="trend-other-time" id="trend-dew-other-time">&hellip;</span>
         </span>

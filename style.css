@@ -93,7 +93,7 @@ header.top { margin-bottom: 8px; }
 .trend-block { position: relative; }
 .trend-block .label {
   font-size: 11px; letter-spacing: 0.1em; text-transform: uppercase; color: var(--muted);
-  margin-bottom: 8px; font-family: var(--font-head); font-weight: 600;
+  margin-bottom: 8px; font-family: var(--font-head); font-weight: 600; line-height: 1.4;
 }
 /* One continuous divider spanning the full block height, rather than a separate
    border-left per row that leaves visible gaps at the margins between rows. Positioned
@@ -105,29 +105,34 @@ header.top { margin-bottom: 8px; }
   pointer-events: none;
 }
 .trend-divider-overlay span { border-left: 1px solid var(--rule); height: 100%; }
-.trend-divider-overlay-main { grid-template-columns: 140px 1fr 1fr 1fr 1fr; column-gap: 16px; }
-.trend-divider-overlay-main span { grid-column: 5; }
+.trend-divider-overlay-main { grid-template-columns: 150px 1fr 1fr 1fr 1fr; column-gap: 16px; }
+.trend-divider-overlay-main .div-4 { grid-column: 4; }
+.trend-divider-overlay-main .div-5 { grid-column: 5; }
 .trend-divider-overlay-prev { grid-template-columns: 140px 1fr 1fr 1fr; column-gap: 16px; }
 .trend-divider-overlay-prev span { grid-column: 4; }
 
 /* ---------- trend row ---------- */
-/* Tag column is a fixed pixel width (not a fraction) specifically so "Temperature" and
-   "Dew Point" always get enough room regardless of how the rest of the row is divided,
-   and so it lines up identically with the same column in Previous Extrema below. The
-   four value zones split the remainder equally; 1fr columns size from the row's own
-   width, not from any cell's content, so a value crossing a digit boundary — 99° to
-   100° — changes nothing about where the arrow, phrase, or target sit. */
+/* Five columns: row label, current reading, trend status, next extreme, subsequent
+   extreme. Label column is a fixed pixel width (not a fraction) so "Temperature" and
+   "Dew Point" always get enough room regardless of how the rest of the row divides.
+   The remaining four columns split the remainder equally; 1fr columns size from the
+   row's own width, not from any cell's content, so a value crossing a digit boundary —
+   99° to 100° — changes nothing about where anything else sits. */
 .value.trend-row {
-  display: grid; grid-template-columns: 140px 1fr 1fr 1fr 1fr;
-  align-items: center; justify-items: center; column-gap: 16px; font-size: 52px; margin-top: 10px;
+  display: grid; grid-template-columns: 150px 1fr 1fr 1fr 1fr;
+  align-items: baseline; justify-items: center; column-gap: 16px; margin-top: 10px;
 }
 .trend-row.trend-row-second { margin-top: 22px; }
 .trend-row #trend-current, .trend-row #trend-target,
 .trend-row #trend-dew-current, .trend-row #trend-dew-target { font-weight: 700; }
+#trend-current { font-size: 52px; }
+/* Next Extrema sits halfway in size between Current Conditions and Subsequent Extrema. */
+#trend-target { font-size: 39px; }
 /* Dew point's current/target numbers read a couple points smaller than temperature's,
    as a deliberate secondary-emphasis cue rather than a jitter-prevention concern. */
-#trend-dew-current, #trend-dew-target { font-size: 50px; }
-/* min-width:0 stops a long value/phrase from forcing its 1fr track wider than its
+#trend-dew-current { font-size: 50px; }
+#trend-dew-target { font-size: 38px; }
+/* min-width:0 stops a long value/status text from forcing its 1fr track wider than its
    share — the default grid-item minimum is its content's width, which would otherwise
    let column widths shift with content length despite the 1fr sizing. */
 .trend-zone-value { white-space: nowrap; min-width: 0; overflow: hidden; }
@@ -135,31 +140,26 @@ header.top { margin-bottom: 8px; }
   display: flex; flex-direction: row; align-items: baseline; justify-content: center; gap: 6px;
   width: 100%; box-sizing: border-box; min-width: 0; overflow: hidden;
 }
-.trend-zone-other-wrap.trend-zone-divided {
-  padding-left: 16px;
-}
-.trend-zone-other { font-weight: 700; font-size: 0.5em; text-align: center; }
+.synopsis-cell { padding-left: 16px; box-sizing: border-box; }
+/* Fixed px rather than em — these used to be relative to a row-level font-size that no
+   longer exists now that #trend-current/#trend-target set their own sizes directly, so
+   the em values were silently resolving against a tiny inherited default instead. */
+.trend-zone-other { font-weight: 700; font-size: 26px; text-align: center; }
 .trend-other-time {
-  font-family: var(--font-mono); font-size: 0.3em; color: var(--muted); font-weight: 400;
+  font-family: var(--font-mono); font-size: 16px; color: var(--muted); font-weight: 400;
 }
 .trend-header-row {
-  display: grid; grid-template-columns: 140px 1fr 1fr 1fr 1fr;
+  display: grid; grid-template-columns: 150px 1fr 1fr 1fr 1fr;
   align-items: baseline; column-gap: 16px; margin-bottom: 6px;
 }
-.trend-header-main { grid-column: 1 / 5; margin: 0; }
-.trend-header-sub {
-  text-align: center; padding-left: 16px;
-  box-sizing: border-box; margin: 0;
-}
+.trend-header-row .label { margin: 0; text-align: center; }
 .trend-tag {
   font-family: var(--font-head); font-size: 12px; text-transform: uppercase; letter-spacing: 0.08em;
   color: var(--muted); font-weight: 600;
 }
-.trend-zone-mid { display: flex; align-items: center; justify-content: center; gap: 10px; min-width: 0; overflow: hidden; }
-.trend-arrow-svg { color: var(--ink); flex-shrink: 0; transition: transform 0.15s ease; }
-.trend-phrase {
-  font-family: var(--font-head); font-size: 14px; text-transform: uppercase; letter-spacing: 0.08em;
-  color: var(--ink-soft); font-weight: 600; white-space: nowrap;
+.trend-status {
+  font-family: var(--font-head); font-size: 15px; text-transform: uppercase; letter-spacing: 0.06em;
+  color: var(--ink-soft); font-weight: 600; white-space: nowrap; min-width: 0;
 }
 
 /* ---------- previous extrema ---------- */
@@ -174,7 +174,7 @@ header.top { margin-bottom: 8px; }
 .prev-extrema-header .label:first-child { text-align: left; }
 .value.prev-extrema-row { grid-template-columns: 140px 1fr 1fr 1fr; }
 .prev-extrema-pair {
-  display: flex; align-items: baseline; justify-content: center; gap: 6px; font-size: 0.45em;
+  display: flex; align-items: baseline; justify-content: center; gap: 6px; font-size: 23.4px;
   white-space: nowrap;
 }
 .prev-extrema-val { font-family: var(--font-mono); font-weight: 400; white-space: nowrap; }
@@ -266,81 +266,3 @@ header.top { margin-bottom: 8px; }
   margin: 14px 0 0; font-size: 11px; color: var(--muted); line-height: 1.65; font-family: var(--font-head);
 }
 .foot-note a { color: var(--slate); text-decoration: none; border-bottom: 1px solid currentColor; }
-
-@media (max-width: 700px) {
-  .wrap { padding: 28px 16px 32px; }
-  .tabs { gap: 10px; }
-  .tab { padding: 0 0 4px; }
-  .tab .tab-coord { display: none; }
-
-  /* The desktop layouts pack 4-5 columns into one row, which only works with real width
-     to spare. Below 700px both trend-style sections restructure into multiple rows per
-     entry instead — each piece gets a real amount of room rather than everything just
-     shrinking further to fit a single cramped line. The divider overlay technique relies
-     on the header and value rows sharing one column template, which no longer holds once
-     they're restructured independently, so it's turned off here in favor of a plain
-     border directly on the piece that still wants one. */
-  .trend-divider-overlay { display: none; }
-
-  .trend-header-row {
-    display: flex; flex-wrap: wrap; gap: 4px 14px; margin-bottom: 10px;
-  }
-  .trend-header-main, .trend-header-sub {
-    grid-column: unset; border-left: none; padding-left: 0; margin: 0; text-align: left;
-  }
-
-  .value.trend-row {
-    display: grid; grid-template-columns: 58px 1fr;
-    grid-template-areas: "tag current" "phrase phrase" "target other";
-    row-gap: 10px; column-gap: 10px; align-items: start; justify-items: stretch;
-    font-size: 30px;
-  }
-  .value.trend-row > *:nth-child(1) { grid-area: tag; justify-self: start; padding-top: 4px; }
-  .value.trend-row > *:nth-child(2) { grid-area: current; justify-self: start; }
-  .value.trend-row > *:nth-child(3) { grid-area: phrase; justify-self: start; justify-content: flex-start; }
-  .value.trend-row > *:nth-child(4) { grid-area: target; justify-self: start; justify-content: flex-start; }
-  .value.trend-row > *:nth-child(5) {
-    grid-area: other; justify-self: start; justify-content: flex-start;
-    border-left: 1px solid var(--rule); padding-left: 12px; box-sizing: border-box;
-  }
-  .trend-tag { font-size: 11px; }
-  #trend-dew-current, #trend-dew-target { font-size: 28px; }
-  .trend-other-time { font-size: 0.34em; }
-  .trend-row-second { margin-top: 24px; }
-  .trend-zone-mid { flex-direction: row; gap: 8px; }
-  .trend-arrow-svg { width: 26px; height: 16px; }
-  .trend-phrase { font-size: 12px; white-space: normal; text-align: left; }
-
-  .prev-extrema-header {
-    display: flex; flex-wrap: wrap; gap: 4px 14px; margin-bottom: 10px;
-  }
-  .prev-extrema-header .label {
-    border-left: none; padding-left: 0; margin: 0; text-align: left; font-size: 10px;
-  }
-  .value.prev-extrema-row {
-    display: grid; grid-template-columns: 1fr 1fr;
-    grid-template-areas: "tag tag" "pair1 pair2" "solo solo";
-    row-gap: 8px; column-gap: 10px; justify-items: stretch;
-  }
-  .value.prev-extrema-row > *:nth-child(1) { grid-area: tag; justify-self: start; }
-  .value.prev-extrema-row > *:nth-child(2) { grid-area: pair1; justify-content: flex-start; }
-  .value.prev-extrema-row > *:nth-child(3) { grid-area: pair2; justify-content: flex-start; }
-  .value.prev-extrema-row > *:nth-child(4) {
-    grid-area: solo; border-left: none; padding-left: 0;
-  }
-  .prev-extrema-label { font-size: 9px; }
-  .prev-extrema-solo { gap: 8px; justify-content: flex-start; }
-  #prev-precip-48h, #prev-pressure-cat { font-size: 15px; }
-
-  .chart-canvas-wrap { height: 220px; }
-  .tiles { grid-template-columns: 1fr 1fr; }
-  .titleblock .tb-row { grid-template-columns: 1fr 1fr; }
-}
-@media (max-width: 460px) {
-  .title-block-intro h1 { font-size: 22px; }
-  .tab { font-size: 13px; }
-  .value.trend-row { grid-template-columns: 50px 1fr; font-size: 26px; }
-  #trend-dew-current, #trend-dew-target { font-size: 24px; }
-  .tiles { grid-template-columns: 1fr; }
-  .titleblock .tb-row { grid-template-columns: 1fr; }
-}

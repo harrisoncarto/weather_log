@@ -143,11 +143,6 @@ function fmtHourLabel(iso) {
   const ampm = hh === 0 ? '12a' : hh < 12 ? `${hh}a` : hh === 12 ? '12p' : `${hh - 12}p`;
   return `${months[m - 1]} ${d} ${ampm}`;
 }
-// Compact hour-of-day only ("6a", "3p"), no date — for tight spaces like the trend row.
-function fmtHourOnly(iso) {
-  const hh = Number(iso.split('T')[1].split(':')[0]);
-  return hh === 0 ? '12a' : hh < 12 ? `${hh}a` : hh === 12 ? '12p' : `${hh - 12}p`;
-}
 // Finds the max and min — and which timestamp each occurred at — in one pass over a
 // slice of a series, so a displayed extreme and its "when" always trace to the same
 // underlying reading rather than being computed from two different sources.
@@ -250,22 +245,20 @@ async function loadClimateNormal(loc, now, todayIdx, forecast) {
 }
 
 /* ---------- rendering ---------- */
-// Deadband below which a couple hours' worth of change counts as "flat" rather than
-// forcing a definite up/down call on essentially-noise-level movement.
-// A "swing" of at least this many degrees is required to confirm a genuine reversal —
-// small enough to catch real daily highs/lows, large enough to ignore hour-to-hour noise.
+// A swing of at least this many degrees is required to confirm a genuine reversal —
+// small enough to catch real peaks/troughs, large enough to ignore hour-to-hour wobble
+// that isn't a real turning point (a classic "ZigZag" style filter).
 const SWING_THRESHOLD = 2.0;
-// How far back/forward to search for confirmed turning points.
-const TREND_LOOKBACK_HOURS = 48;
-const TREND_LOOKAHEAD_HOURS = 72;
+// How far back to search for a confirmed turning point on the "previous" side. The
+// forward side has no fixed cutoff — see renderTrendRow — since capping it the same way
+// left too little room to confirm a second (subsequent) turning point.
+const TREND_LOOKBACK_HOURS = 24;
 
 // Finds the next confirmed turning point walking forward (or backward) from startIdx.
-// A turning point is confirmed once the series has moved `threshold` away from a running
-// extreme that itself moved away from the *other* running extreme first — i.e. a genuine
-// reversal, not noise. This finds the actual next/previous peak or trough in the curve,
-// which is a different (and more correct) thing than "the max/min of a fixed window" —
-// a fixed window can report a value from a bigger, more distant swing while skipping
-// right past a smaller, nearer reversal that's actually the next one chronologically.
+// Tracks a running high and running low simultaneously; a peak is confirmed only once
+// the series has fallen back from that running high by `threshold`, and only if that
+// running high itself rose away from the running low first (so it's a genuine reversal,
+// not a small dip on the way to an even bigger peak later). Same, mirrored, for troughs.
 function findTurningPoint(series, times, startIdx, boundExclusive, threshold, backward) {
   const step = backward ? -1 : 1;
   const inRange = (i) => (backward ? i > boundExclusive : i < boundExclusive);
@@ -277,8 +270,11 @@ function findTurningPoint(series, times, startIdx, boundExclusive, threshold, ba
   while (inRange(i) && i >= 0 && i < series.length) {
     const v = series[i];
     if (v != null) {
-      if (v > runMax) { runMax = v; runMaxIdx = i; }
-      if (v < runMin) { runMin = v; runMinIdx = i; }
+      // Check confirmation against the CURRENT running extremes before updating them —
+      // otherwise, the one point where a peak finally drops back by exactly `threshold`
+      // can simultaneously be a new lower low, which would update runMinIdx to that same
+      // point first and make the peak look "not later than the min," blocking its own
+      // confirmation on a technicality.
       const maxIsLater = backward ? runMaxIdx < runMinIdx : runMaxIdx > runMinIdx;
       const minIsLater = backward ? runMinIdx < runMaxIdx : runMinIdx > runMaxIdx;
       if (maxIsLater && (runMax - v) >= threshold) {
@@ -287,10 +283,25 @@ function findTurningPoint(series, times, startIdx, boundExclusive, threshold, ba
       if (minIsLater && (v - runMin) >= threshold) {
         return { type: 'low', value: runMin, index: runMinIdx, time: times[runMinIdx] };
       }
+      if (v > runMax) { runMax = v; runMaxIdx = i; }
+      if (v < runMin) { runMin = v; runMinIdx = i; }
     }
     i += step;
   }
   return null;
+}
+// A plain, unconditional max/min scan between two indices — used only to locate exactly
+// where a sandwiched region's actual peak/trough sits (see renderTrendRow), as opposed
+// to findTurningPoint's threshold-gated search for a *confirmed* reversal.
+function extremeInRange(series, times, startIdx, endIdx, type) {
+  const lo = Math.min(startIdx, endIdx), hi = Math.max(startIdx, endIdx);
+  let bestV = null, bestI = null;
+  for (let i = lo; i <= hi; i++) {
+    const v = series[i];
+    if (v == null) continue;
+    if (bestV == null || (type === 'high' ? v > bestV : v < bestV)) { bestV = v; bestI = i; }
+  }
+  return bestI != null ? { type, value: bestV, index: bestI, time: times[bestI] } : null;
 }
 // Walks forward repeatedly to collect up to `count` sequential turning points — e.g. the
 // next one and the one after that.
@@ -306,10 +317,9 @@ function findNextTurningPoints(series, times, startIdx, boundExclusive, threshol
   return results;
 }
 
-function renderTrendRow(currentId, arrowId, phraseId, targetId, targetTimeId, otherId, otherTimeId, series, times, nowIdx, colorFn) {
+function renderTrendRow(currentId, statusId, targetId, targetTimeId, otherId, otherTimeId, series, times, nowIdx, colorFn) {
   const currentEl = document.getElementById(currentId);
-  const arrowEl = document.getElementById(arrowId);
-  const phraseEl = document.getElementById(phraseId);
+  const statusEl = document.getElementById(statusId);
   const targetEl = document.getElementById(targetId);
   const targetTimeEl = document.getElementById(targetTimeId);
   const otherEl = document.getElementById(otherId);
@@ -317,49 +327,52 @@ function renderTrendRow(currentId, arrowId, phraseId, targetId, targetTimeId, ot
 
   const currentVal = series[nowIdx];
   const prev = findTurningPoint(series, times, nowIdx, Math.max(0, nowIdx - TREND_LOOKBACK_HOURS), SWING_THRESHOLD, true);
-  const nexts = findNextTurningPoints(
-    series, times, nowIdx, Math.min(series.length, nowIdx + TREND_LOOKAHEAD_HOURS), SWING_THRESHOLD, 2,
-  );
+  // Bounded only by available data, not by a fixed nowIdx+24h window: that window was
+  // shared across BOTH the next and subsequent searches, so however much of it the first
+  // (next) turning point used up, the second (subsequent) was left with the remainder —
+  // which could be as little as an hour or two depending on where "now" falls in the
+  // diurnal cycle, causing "Subsequent Extrema" to come back empty for no real reason.
+  const nexts = findNextTurningPoints(series, times, nowIdx, series.length, SWING_THRESHOLD, 2);
   const next = nexts[0] || null;
   const subsequent = nexts[1] || null;
 
-  let dir, target, targetTime, other, otherTime;
+  let dir, target, targetIndex, other, otherIndex;
   if (!next) {
-    dir = 'flat'; target = currentVal; targetTime = null; other = null; otherTime = null;
+    dir = 'same'; target = currentVal; targetIndex = null; other = null; otherIndex = null;
   } else {
-    // Which extreme we're heading toward is exactly the next confirmed turning point's
-    // type — true whether we're mid-slope (the ordinary case) or sitting right at a peak
-    // or trough ourselves (see below), so this one line covers both.
     dir = next.type === 'high' ? 'up' : 'down';
-    target = next.value; targetTime = next.time;
+    target = next.value; targetIndex = next.index;
     other = subsequent ? subsequent.value : null;
-    otherTime = subsequent ? subsequent.time : null;
-    // If the previous and next turning points are the SAME type (both lows, or both
-    // highs), a continuous curve alternating high-low-high-low means we must currently be
-    // sitting at the sandwiched extreme of the OPPOSITE type right now, rather than
-    // partway between two different ones — i.e. we're genuinely "at" a high or low.
+    otherIndex = subsequent ? subsequent.index : null;
+    // If prev and next are the SAME type (both lows, or both highs), a continuous curve
+    // alternating high-low-high-low means the actual extreme of the opposite type sits
+    // somewhere between them — it's tempting to assume "now" IS that extreme, but it
+    // could be anywhere in that stretch, with the real peak/trough still hours away.
+    // Locate it explicitly and use its position relative to "now" to decide correctly.
     if (prev && prev.type === next.type) {
       const atType = prev.type === 'low' ? 'high' : 'low';
-      phraseEl.textContent = `At ${atType}, ${dir === 'up' ? 'rising' : 'falling'} to`;
-    } else {
-      phraseEl.textContent = `Trending ${dir} to`;
+      const regional = extremeInRange(series, times, prev.index, next.index, atType);
+      if (regional && nowIdx < regional.index) {
+        dir = atType === 'high' ? 'up' : 'down';
+        target = regional.value; targetIndex = regional.index;
+        other = next.value; otherIndex = next.index;
+      }
+      // nowIdx >= regional.index (at it or already past it): the defaults above,
+      // heading toward `next`, already cover this correctly.
     }
   }
-  if (dir === 'flat') phraseEl.textContent = 'Holding near';
 
   currentEl.textContent = fmt(currentVal, '\u00b0');
   currentEl.style.color = currentVal == null ? '' : colorFn(currentVal);
+  statusEl.textContent = dir === 'up' ? 'Trending up' : dir === 'down' ? 'Trending down' : 'Same';
   targetEl.textContent = fmt(target, '\u00b0');
   targetEl.style.color = target == null ? '' : colorFn(target);
-  targetTimeEl.textContent = targetTime ? fmtHourOnly(targetTime) : '';
+  // Hours-from-now rather than a clock time — the array index gap IS the hour gap,
+  // since these are hourly series, so no separate time math is needed.
+  targetTimeEl.textContent = targetIndex != null ? `${targetIndex - nowIdx}hrs` : '';
   otherEl.textContent = fmt(other, '\u00b0');
   otherEl.style.color = other == null ? '' : colorFn(other);
-  otherTimeEl.textContent = otherTime ? fmtHourOnly(otherTime) : '';
-
-  // Arrow SVG points right by default; rotate toward upper-right when rising,
-  // lower-right when falling, and leave it horizontal when flat.
-  const rotation = dir === 'up' ? -30 : dir === 'down' ? 30 : 0;
-  arrowEl.style.transform = `rotate(${rotation}deg)`;
+  otherTimeEl.textContent = otherIndex != null ? `${otherIndex - nowIdx}hrs` : '';
 }
 
 function setExtremaPair(highId, lowId, extreme, colorFn, unit = '\u00b0', decimals = 0) {
@@ -400,12 +413,11 @@ function render(d) {
   // the same GFS+HRRR series as the chart. (Displayed inside the Current Conditions +
   // Trend row itself, via renderTrendRow below, which reads it straight from the series.)
 
-  // Trending: finds the actual next confirmed turning point in the curve (and the one
-  // after that), not just the max/min of a fixed window — see renderTrendRow for why
-  // that distinction matters.
-  renderTrendRow('trend-current', 'trend-arrow', 'trend-phrase', 'trend-target', 'trend-target-time', 'trend-other', 'trend-other-time',
+  // Trending: direction comes from the last two hours; the actual next-extreme value
+  // comes from a real forward window scan — see renderTrendRow.
+  renderTrendRow('trend-current', 'trend-status', 'trend-target', 'trend-target-time', 'trend-other', 'trend-other-time',
     h.temperature_2m, h.time, nowIdx, tempToColor);
-  renderTrendRow('trend-dew-current', 'trend-dew-arrow', 'trend-dew-phrase', 'trend-dew-target', 'trend-dew-target-time', 'trend-dew-other', 'trend-dew-other-time',
+  renderTrendRow('trend-dew-current', 'trend-dew-status', 'trend-dew-target', 'trend-dew-target-time', 'trend-dew-other', 'trend-dew-other-time',
     h.dew_point_2m, h.time, nowIdx, dewToColor);
 
   // Previous Extrema: the mirror image of the Trend row, looking backward instead of
