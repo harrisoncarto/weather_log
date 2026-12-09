@@ -6,7 +6,7 @@ const LOCATIONS = {
   ny: { key: 'ny', name: 'New York', region: 'New York', lat: 40.7128, lon: -74.0060, tz: 'America/New_York' },
   austin: { key: 'austin', name: 'Austin', region: 'Texas', lat: 30.2672, lon: -97.7431, tz: 'America/Chicago' },
   hopatcong: { key: 'hopatcong', name: 'Lake Hopatcong', region: 'New Jersey', lat: 40.9601, lon: -74.6501, tz: 'America/New_York' },
-  philly: { key: 'philly', name: 'Philadelphia', region: 'Pennsylvania', lat: 39.9526, lon: -75.1652, tz: 'America/New_York' },
+  seattle: { key: 'seattle', name: 'Seattle', region: 'Washington', lat: 47.6062, lon: -122.3321, tz: 'America/Los_Angeles' },
 };
 
 const state = { active: 'sc', data: {}, charts: {} };
@@ -101,22 +101,51 @@ function moonPhaseInfo(p) {
 /* ---------- small formatters ---------- */
 const COMPASS = ['N','NNE','NE','ENE','E','ESE','SE','SSE','S','SSW','SW','WSW','W','WNW','NW','NNW'];
 const compass = (deg) => COMPASS[Math.round(deg / 22.5) % 16];
+// AQI color: smooth ramp through the category colors, with each category's color anchored
+// at the middle of its range (Good 0-50, Moderate 51-100, USG 101-150, Unhealthy 151-200,
+// Very unhealthy 201-300, Hazardous 301+).
+const AQI_STOPS = [
+  [0,   [96, 156, 92]],   // green
+  [25,  [96, 156, 92]],
+  [75,  [220, 196, 63]],  // yellow
+  [125, [227, 138, 51]],  // orange
+  [175, [193, 60, 45]],   // red
+  [250, [128, 58, 138]],  // purple
+  [300, [128, 58, 138]],
+  [400, [88, 30, 110]],   // deeper purple: hazardous
+];
+function aqiToColor(v) {
+  const t = Math.max(0, Math.min(400, v));
+  let lo = AQI_STOPS[0], hi = AQI_STOPS[AQI_STOPS.length - 1];
+  for (let i = 0; i < AQI_STOPS.length - 1; i++) {
+    if (t >= AQI_STOPS[i][0] && t <= AQI_STOPS[i + 1][0]) { lo = AQI_STOPS[i]; hi = AQI_STOPS[i + 1]; break; }
+  }
+  const f = (t - lo[0]) / ((hi[0] - lo[0]) || 1);
+  const rgb = lo[1].map((c, i) => Math.round(c + (hi[1][i] - c) * f));
+  return `rgb(${rgb[0]},${rgb[1]},${rgb[2]})`;
+}
 function aqiInfo(v) {
   if (v == null) return { label: '\u2014', color: 'var(--muted)' };
-  if (v <= 50) return { label: 'Good', color: 'var(--olive)' };
-  if (v <= 100) return { label: 'Moderate', color: '#c9932f' };
-  if (v <= 150) return { label: 'Unhealthy for sensitive groups', color: '#e08a3c' };
-  if (v <= 200) return { label: 'Unhealthy', color: 'var(--rust)' };
-  if (v <= 300) return { label: 'Very unhealthy', color: '#a24fbf' };
-  return { label: 'Hazardous', color: '#7a1f2b' };
+  const color = aqiToColor(v);
+  if (v <= 50) return { label: 'Good', color };
+  if (v <= 100) return { label: 'Moderate', color };
+  if (v <= 150) return { label: 'Unhealthy for sensitive groups', color };
+  if (v <= 200) return { label: 'Unhealthy', color };
+  if (v <= 300) return { label: 'Very unhealthy', color };
+  return { label: 'Hazardous', color };
 }
 // Breakpoints follow common household-barometer convention: below ~29.8 inHg reads as
 // unsettled/low, above ~30.2 as fair/high, in between as unremarkable/medium.
-function pressureInfo(inHg) {
-  if (inHg == null) return { label: '\u2014', color: 'var(--muted)' };
-  if (inHg < 29.80) return { label: 'Low', color: 'var(--slate)' };
-  if (inHg > 30.20) return { label: 'High', color: 'var(--olive)' };
-  return { label: 'Medium', color: 'var(--ink-soft)' };
+function pressureInfo(raw) {
+  if (raw == null) return { label: '\u2014', color: 'var(--muted)' };
+  // Open-Meteo reports sea-level pressure in hPa (~870-1085); no inHg option exists, so
+  // convert here. Anything under 100 is already inHg.
+  const inHg = raw > 100 ? raw / 33.8639 : raw;
+  if (inHg < 29.50) return { label: 'Very low', color: '#2f62b0' };
+  if (inHg < 29.80) return { label: 'Low', color: '#609c5c' };
+  if (inHg <= 30.20) return { label: 'Medium', color: '#e38a33' };
+  if (inHg <= 30.50) return { label: 'High', color: '#c13c2d' };
+  return { label: 'Very high', color: '#803a8a' };
 }
 // Standard EPA/WHO UV Index categories.
 function uvInfo(uv) {
@@ -210,39 +239,51 @@ async function loadLocation(loc) {
   const moonTimes = getMoonTimes(now, loc.lat, loc.lon, loc.tz);
 
   const result = { loc, forecast, nowIdx, todayIdx, aqiNow, moonIll, moonTimes, fetchedAt: now };
-  loadClimateNormal(loc, now, todayIdx, forecast).then((dev) => {
-    result.normalDeviation = dev;
-    if (state.active === loc.key) renderNormalDeviation(dev);
-  });
   return result;
 }
 
-async function loadClimateNormal(loc, now, todayIdx, forecast) {
+// 30-year average high for today's calendar date (+/-2 days, to smooth day-to-day noise),
+// from Open-Meteo's historical archive. That is 30 small requests, so it is only fetched
+// for the location being viewed, and the average is cached in localStorage per location
+// and calendar date (it cannot change within a day).
+const NORMAL_YEARS = 30;
+async function fetchClimateAverage(loc, now) {
+  const y = now.getFullYear(), m = now.getMonth(), d = now.getDate();
+  const cacheKey = `wl-normal${NORMAL_YEARS}:${loc.key}:${m + 1}-${d}`;
   try {
-    const y = now.getFullYear();
-    const m = now.getMonth(), d = now.getDate();
-    const isoUTC = (yr, mo, day) => new Date(Date.UTC(yr, mo, day)).toISOString().slice(0, 10);
-    const years = [1, 2, 3, 4, 5].map((n) => y - n);
-    const urls = years.map((yr) => {
-      const start = isoUTC(yr, m, d - 2);
-      const end = isoUTC(yr, m, d + 2);
-      return `https://archive-api.open-meteo.com/v1/archive?latitude=${loc.lat}&longitude=${loc.lon}&start_date=${start}&end_date=${end}&daily=temperature_2m_max&temperature_unit=fahrenheit&timezone=auto`;
-    });
-    const results = await Promise.all(urls.map((u) => fetchJSON(u).catch(() => null)));
-    const samples = [];
-    results.forEach((r) => {
-      if (r && r.daily && r.daily.temperature_2m_max) {
-        r.daily.temperature_2m_max.forEach((v) => { if (v != null) samples.push(v); });
-      }
-    });
-    if (!samples.length) return null;
-    const avg = samples.reduce((a, b) => a + b, 0) / samples.length;
-    const todayHigh = forecast.daily.temperature_2m_max[todayIdx];
-    if (todayHigh == null) return null;
-    return { avg, deviation: todayHigh - avg };
-  } catch (err) {
-    return null;
-  }
+    const cached = parseFloat(localStorage.getItem(cacheKey));
+    if (isFinite(cached)) return cached;
+  } catch (_) { /* storage unavailable */ }
+  const isoUTC = (yr, mo, day) => new Date(Date.UTC(yr, mo, day)).toISOString().slice(0, 10);
+  const urls = Array.from({ length: NORMAL_YEARS }, (_, n) => {
+    const yr = y - 1 - n;
+    return `https://archive-api.open-meteo.com/v1/archive?latitude=${loc.lat}&longitude=${loc.lon}&start_date=${isoUTC(yr, m, d - 2)}&end_date=${isoUTC(yr, m, d + 2)}&daily=temperature_2m_max&temperature_unit=fahrenheit&timezone=auto`;
+  });
+  const results = await Promise.all(urls.map((u) => fetchJSON(u).catch(() => null)));
+  const samples = [];
+  results.forEach((r) => {
+    if (r && r.daily && r.daily.temperature_2m_max) {
+      r.daily.temperature_2m_max.forEach((v) => { if (v != null) samples.push(v); });
+    }
+  });
+  // Require most years to have answered, so a rate-limited burst isn't cached as a bad average.
+  if (samples.length < NORMAL_YEARS * 5 * 0.8) return null;
+  const avg = samples.reduce((a, b) => a + b, 0) / samples.length;
+  try { localStorage.setItem(cacheKey, String(avg)); } catch (_) { /* ignore */ }
+  return avg;
+}
+
+// Called whenever a location is shown; fetches at most once per location per page load.
+function ensureNormal(d) {
+  if (d.normalDeviation !== undefined || d.normalPending) return;
+  d.normalPending = true;
+  fetchClimateAverage(d.loc, d.fetchedAt).then((avg) => {
+    const todayHigh = d.forecast.daily.temperature_2m_max[d.todayIdx];
+    d.normalDeviation = avg != null && todayHigh != null ? { avg, deviation: todayHigh - avg } : null;
+  }).catch(() => { d.normalDeviation = null; }).then(() => {
+    d.normalPending = false;
+    if (state.data[state.active] === d) renderNormalDeviation(d.normalDeviation);
+  });
 }
 
 /* ---------- rendering ---------- */
@@ -318,13 +359,26 @@ function findNextTurningPoints(series, times, startIdx, boundExclusive, threshol
   return results;
 }
 
-function renderTrendRow(currentId, statusId, targetId, targetTimeId, otherId, otherTimeId, series, times, nowIdx, colorFn) {
-  const currentEl = document.getElementById(currentId);
-  const statusEl = document.getElementById(statusId);
-  const targetEl = document.getElementById(targetId);
-  const targetTimeEl = document.getElementById(targetTimeId);
-  const otherEl = document.getElementById(otherId);
-  const otherTimeEl = document.getElementById(otherTimeId);
+// Trend arrows for the status column — drawn with currentColor so they follow the
+// column's text color. aria-label keeps the meaning the old "Trending up/down" text had
+// for screen readers.
+const TREND_ARROW_UP = '<svg class="trend-arrow" viewBox="0 0 24 24" role="img" aria-label="Trending up" fill="none" '
+  + 'stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round">'
+  + '<path d="M6 18L18 6M8 6h10v10"/></svg>';
+const TREND_ARROW_DOWN = '<svg class="trend-arrow" viewBox="0 0 24 24" role="img" aria-label="Trending down" fill="none" '
+  + 'stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round">'
+  + '<path d="M6 6l12 12M8 18h10V8"/></svg>';
+
+// ids: { prev, prevTime, current, status, target, targetTime, other, otherTime } — the DOM
+// ids for one row (temperature or dew point). An object rather than positional args since
+// there are now eight of them.
+function renderTrendRow(ids, series, times, nowIdx, colorFn) {
+  const currentEl = document.getElementById(ids.current);
+  const statusEl = document.getElementById(ids.status);
+  const targetEl = document.getElementById(ids.target);
+  const targetTimeEl = document.getElementById(ids.targetTime);
+  const otherEl = document.getElementById(ids.other);
+  const otherTimeEl = document.getElementById(ids.otherTime);
 
   const currentVal = series[nowIdx];
   const prev = findTurningPoint(series, times, nowIdx, Math.max(0, nowIdx - TREND_LOOKBACK_HOURS), SWING_THRESHOLD, true);
@@ -365,7 +419,9 @@ function renderTrendRow(currentId, statusId, targetId, targetTimeId, otherId, ot
 
   currentEl.textContent = fmt(currentVal, '\u00b0');
   currentEl.style.color = currentVal == null ? '' : colorFn(currentVal);
-  statusEl.textContent = dir === 'up' ? 'Trending up' : dir === 'down' ? 'Trending down' : 'Same';
+  if (dir === 'up') statusEl.innerHTML = TREND_ARROW_UP;
+  else if (dir === 'down') statusEl.innerHTML = TREND_ARROW_DOWN;
+  else statusEl.textContent = 'Same';
   targetEl.textContent = fmt(target, '\u00b0');
   targetEl.style.color = target == null ? '' : colorFn(target);
   // Hours-from-now rather than a clock time — the array index gap IS the hour gap,
@@ -374,6 +430,24 @@ function renderTrendRow(currentId, statusId, targetId, targetTimeId, otherId, ot
   otherEl.textContent = fmt(other, '\u00b0');
   otherEl.style.color = other == null ? '' : colorFn(other);
   otherTimeEl.textContent = otherIndex != null ? `${otherIndex - nowIdx}hrs` : '';
+}
+
+// Index range of the previous calendar day in an hourly series. Open-Meteo returns local
+// times (timezone=auto), so the date is just the first 10 characters of each timestamp.
+// Yesterday is computed from today's date string (the day nowIdx falls on) by shifting it
+// back one day in UTC arithmetic, which avoids any local-timezone drift.
+function yesterdayRange(times, nowIdx) {
+  const todayStr = times[nowIdx].slice(0, 10);
+  const [y, m, d] = todayStr.split('-').map(Number);
+  const yesterdayStr = new Date(Date.UTC(y, m - 1, d - 1)).toISOString().slice(0, 10);
+  let start = -1, count = 0;
+  for (let i = 0; i < times.length; i++) {
+    if (times[i].slice(0, 10) === yesterdayStr) {
+      if (start === -1) start = i;
+      count++;
+    }
+  }
+  return { start, count };
 }
 
 function setExtremaPair(highId, lowId, extreme, colorFn, unit = '\u00b0', decimals = 0) {
@@ -388,14 +462,23 @@ function setExtremaPair(highId, lowId, extreme, colorFn, unit = '\u00b0', decima
 function renderNormalDeviation(dev) {
   const el = document.querySelector('[data-tile="normal"]');
   if (!el) return;
-  if (!dev) { el.querySelector('.tile-value').textContent = '\u2014'; return; }
+  const valEl = el.querySelector('.tile-value');
+  if (!dev) { valEl.textContent = '\u2014'; valEl.style.color = ''; return; }
   const sign = dev.deviation > 0 ? '+' : '';
-  el.querySelector('.tile-value').textContent = `${sign}${round(dev.deviation, 1)}\u00b0`;
+  valEl.textContent = `${sign}${round(dev.deviation, 1)}\u00b0`;
+  // 0 sits at the gradient's midpoint (15-100 -> 57.5); -25 / +25 reach its two ends.
+  const t = Math.max(-25, Math.min(25, dev.deviation)) / 25;
+  valEl.style.color = tempToColor(57.5 + t * 42.5);
 }
 
 function setActiveTab(key) {
   state.active = key;
-  document.querySelectorAll('.tab').forEach((t) => t.classList.toggle('is-active', t.dataset.loc === key));
+  document.querySelectorAll('.tab').forEach((t) => {
+    const on = t.dataset.loc === key;
+    t.classList.toggle('is-active', on);
+    t.setAttribute('aria-selected', on ? 'true' : 'false');
+    if (on && t.scrollIntoView) t.scrollIntoView({ block: 'nearest', inline: 'center', behavior: 'smooth' });
+  });
   const d = state.data[key];
   if (d) render(d); else showLoading();
 }
@@ -630,6 +713,9 @@ function render(d) {
 
   const h = forecast.hourly;
 
+  // The condition icons are currently not shown (their column was removed from the
+  // Synopsis section). The definitions above are kept intact and this call quietly does
+  // nothing without a #condition-icon element — add one back anywhere to bring them back.
   renderConditionIcon(forecast.current, h, nowIdx);
 
   // "Current temperature" should always match the chart's "now" point, so it comes from
@@ -638,35 +724,27 @@ function render(d) {
 
   // Trending: direction comes from the last two hours; the actual next-extreme value
   // comes from a real forward window scan — see renderTrendRow.
-  renderTrendRow('trend-current', 'trend-status', 'trend-target', 'trend-target-time', 'trend-other', 'trend-other-time',
-    h.temperature_2m, h.time, nowIdx, tempToColor);
-  renderTrendRow('trend-dew-current', 'trend-dew-status', 'trend-dew-target', 'trend-dew-target-time', 'trend-dew-other', 'trend-dew-other-time',
-    h.dew_point_2m, h.time, nowIdx, dewToColor);
+  renderTrendRow({
+    current: 'trend-current', status: 'trend-status',
+    target: 'trend-target', targetTime: 'trend-target-time', other: 'trend-other', otherTime: 'trend-other-time',
+  }, h.temperature_2m, h.time, nowIdx, tempToColor);
+  renderTrendRow({
+    current: 'trend-dew-current', status: 'trend-dew-status',
+    target: 'trend-dew-target', targetTime: 'trend-dew-target-time', other: 'trend-dew-other', otherTime: 'trend-dew-other-time',
+  }, h.dew_point_2m, h.time, nowIdx, dewToColor);
 
-  // Previous Extrema: the mirror image of the Trend row, looking backward instead of
-  // forward — the actual high/low over the last 24h, and over the 24h before that
-  // (24-48h ago), pulled straight from the past_days=2 history already in the hourly
-  // arrays rather than anything forecast.
-  const temp24hAgo = extremeWithTime(h.temperature_2m, h.time, Math.max(0, nowIdx - 24), 24);
-  const temp48hAgo = extremeWithTime(h.temperature_2m, h.time, Math.max(0, nowIdx - 48), 24);
-  const dew24hAgo = extremeWithTime(h.dew_point_2m, h.time, Math.max(0, nowIdx - 24), 24);
-  const dew48hAgo = extremeWithTime(h.dew_point_2m, h.time, Math.max(0, nowIdx - 48), 24);
-  setExtremaPair('prev-temp-24h-high', 'prev-temp-24h-low', temp24hAgo, tempToColor);
-  setExtremaPair('prev-temp-48h-high', 'prev-temp-48h-low', temp48hAgo, tempToColor);
-  setExtremaPair('prev-dew-24h-high', 'prev-dew-24h-low', dew24hAgo, dewToColor);
-  setExtremaPair('prev-dew-48h-high', 'prev-dew-48h-low', dew48hAgo, dewToColor);
+  // Yesterday's Extrema (Synopsis column): the high and low over the previous calendar
+  // day, not a rolling 24h window. past_days=2 guarantees that day is in the hourly arrays.
+  // If it's missing for any reason, the cells fall back to an em dash.
+  const yday = yesterdayRange(h.time, nowIdx);
+  const yTemp = yday.start >= 0 ? extremeWithTime(h.temperature_2m, h.time, yday.start, yday.count) : { high: null, low: null };
+  const yDew = yday.start >= 0 ? extremeWithTime(h.dew_point_2m, h.time, yday.start, yday.count) : { high: null, low: null };
+  setExtremaPair('trend-prev-high', 'trend-prev-low', yTemp, tempToColor);
+  setExtremaPair('trend-dew-prev-high', 'trend-dew-prev-low', yDew, dewToColor);
 
-  // 48h trailing precipitation total, alongside the Previous Extrema rows rather than
-  // in Instruments — actual measured/modeled hourly precipitation, summed, not forecast.
-  const precip48hWindow = h.precipitation.slice(Math.max(0, nowIdx - 48), nowIdx);
-  const precip48h = precip48hWindow.reduce((sum, v) => sum + (v || 0), 0);
-  document.getElementById('prev-precip-48h').textContent = fmt(precip48h, ' in', 2);
-
-  // Current pressure category, reused here (Dew row's fourth column) exactly as
-  // computed for the Instruments tile below, so the two can't ever disagree.
+  // Current pressure category, used by the Pressure instrument tile below.
   const pressureVal = h.pressure_msl[nowIdx];
   const pressure = pressureInfo(pressureVal);
-  document.getElementById('prev-pressure-cat').textContent = pressure.label;
 
   const vis = h.visibility[nowIdx];
   const tiles = {
@@ -687,13 +765,20 @@ function render(d) {
   const uv = uvInfo(uvVal);
   const uvEl = document.querySelector('[data-tile="uv"] .tile-value');
   uvEl.textContent = uvVal == null ? '\u2014' : `${fmt(uvVal, '', 1)} (${uv.label})`;
+  // UV 0-11 is stretched across the temperature gradient's 15-100°F range.
+  uvEl.style.color = uvVal == null ? '' : tempToColor(15 + Math.max(0, Math.min(11, uvVal)) / 11 * 85);
+  const feelsEl = document.querySelector('[data-tile="feels"] .tile-value');
+  const feelsVal = h.apparent_temperature[nowIdx];
+  if (feelsEl) feelsEl.style.color = feelsVal == null ? '' : tempToColor(feelsVal);
 
   const pressureEl = document.querySelector('[data-tile="pressure"]');
   pressureEl.querySelector('.tile-value').textContent = pressure.label;
+  pressureEl.querySelector('.tile-value').style.color = pressure.color;
 
   const aqi = aqiInfo(aqiNow);
   const aqiEl = document.querySelector('[data-tile="aqi"]');
   aqiEl.querySelector('.tile-value').textContent = aqiNow != null ? Math.round(aqiNow) : '\u2014';
+  aqiEl.querySelector('.tile-value').style.color = aqiNow != null ? aqi.color : '';
   aqiEl.querySelector('.tile-sub').textContent = aqi.label;
   aqiEl.querySelector('.tile-sub').style.color = aqi.color;
 
@@ -704,9 +789,10 @@ function render(d) {
   document.querySelector('[data-tile="moonset"] .tile-value').textContent = moonTimes.set ? fmtClock(moonTimes.set.toISOString(), loc.tz) : '\u2014';
 
   if (d.normalDeviation) renderNormalDeviation(d.normalDeviation);
-  else { const el = document.querySelector('[data-tile="normal"]'); el.querySelector('.tile-value').textContent = '\u2026'; }
+  else if (d.normalDeviation === undefined) ensureNormal(d);
+  if (d.normalDeviation === undefined) { const el = document.querySelector('[data-tile="normal"] .tile-value'); el.textContent = '\u2026'; el.style.color = ''; }
+  else if (d.normalDeviation === null) renderNormalDeviation(null);
 
-  document.getElementById('tb-station').textContent = `${loc.name.toUpperCase()}, ${loc.region === 'District of Columbia' ? 'DC' : loc.region.toUpperCase()}`;
 
   drawComboChart(d);
 }
@@ -728,7 +814,8 @@ const nowLinePlugin = {
   afterDraw(chart, args, opts) {
     if (opts.index == null) return;
     const x = chart.scales.x.getPixelForValue(opts.index);
-    const { top, bottom } = chart.chartArea;
+    const { top, bottom, left, right } = chart.chartArea;
+    if (x < left || x > right) return;
     const ctx = chart.ctx;
     ctx.save();
     ctx.strokeStyle = 'rgba(42,37,32,0.55)';
@@ -764,6 +851,37 @@ const dayNightPlugin = {
 };
 Chart.register(dayNightPlugin);
 
+// Compact (phone) mode puts each day's date label at noon, so the day boundaries that the
+// default tick gridlines used to mark are drawn here at midnight instead.
+const dayDividerPlugin = {
+  id: 'dayDivider',
+  beforeDatasetsDraw(chart, args, opts) {
+    if (!opts.indices || !opts.indices.length) return;
+    const xScale = chart.scales.x;
+    const { top, bottom, left, right } = chart.chartArea;
+    const ctx = chart.ctx;
+    ctx.save();
+    ctx.strokeStyle = 'rgba(42,37,32,0.22)';
+    ctx.lineWidth = 1;
+    opts.indices.forEach((i) => {
+      const x = Math.round(xScale.getPixelForValue(i)) + 0.5;
+      if (x < left || x > right) return;
+      ctx.beginPath(); ctx.moveTo(x, top); ctx.lineTo(x, bottom); ctx.stroke();
+    });
+    ctx.restore();
+  },
+};
+Chart.register(dayDividerPlugin);
+
+// Phone-width layout: the chart shows a 3-day window (yesterday / today / tomorrow) that
+// the reader drags sideways through the full 7 days. Kept in one place so the CSS and JS
+// agree on where "compact" starts.
+const COMPACT_QUERY = '(max-width: 720px)';
+const COMPACT_SPAN_HOURS = 72;
+const COMPACT_LEAD_HOURS = 24;
+// Date labels closer than this to either edge of the window are skipped so they never overhang.
+const LABEL_EDGE_HOURS = 8;
+
 // Matches an ISO local time string (arbitrary minute, e.g. a sunrise/sunset) to a
 // fractional position along the hourly index array, so night shading and other
 // annotations can land between hour marks rather than snapping to the nearest hour.
@@ -796,14 +914,19 @@ function buildNightBands(forecast) {
 
 // One label per calendar day (mm/dd), placed at that day's first hourly slot; every
 // other hour gets a blank label so the axis reads as dates only, no time-of-day.
+const DOW_ABBR = ['SUN', 'MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT'];
 function buildDateOnlyLabels(times) {
   let lastDate = null;
   return times.map((iso) => {
     const datePart = iso.split('T')[0];
     if (datePart === lastDate) return '';
     lastDate = datePart;
-    const [, m, dd] = datePart.split('-');
-    return `${m}/${dd}`;
+    const [y, m, dd] = datePart.split('-');
+    // New Date(y, m-1, dd) uses local date components directly, avoiding the UTC-parse
+    // pitfall of new Date(datePart) — which can land on the wrong day depending on the
+    // browser's timezone offset.
+    const dow = DOW_ABBR[new Date(Number(y), Number(m) - 1, Number(dd)).getDay()];
+    return `${dow} ${m}/${dd}`;
   });
 }
 
@@ -848,8 +971,8 @@ function dewToColor(f, alpha = 1) {
 const SERIES_STYLE = {
   Temperature: { color: '#b3502f', unit: '\u00b0', decimals: 0, short: 'Temp' },
   'Dew point': { color: '#7a4f96', unit: '\u00b0', decimals: 0, short: 'Dew' },
-  'Precip. %': { color: '#4a90c2', unit: '%', decimals: 0, short: 'PoP' },
-  'Accum. precip': { color: '#1f4a66', unit: '"', decimals: 1, short: 'Accum.' },
+  'Precip. %': { color: '#4a90c2', unit: '%', decimals: 0, short: 'Precip' },
+  'Accum. precip': { color: '#1f4a66', unit: '"', decimals: 1, short: 'Accum' },
 };
 
 // Custom HTML tooltip: short label + colored value per row (temperature and dew point
@@ -870,7 +993,7 @@ function externalTooltipHandler(context) {
     tag.className = 'fw-x-tag';
     wrap.appendChild(tag);
   }
-  if (tooltip.opacity === 0) { el.style.opacity = 0; tag.style.opacity = 0; return; }
+  if (tooltip.opacity === 0 || chart.$dragging) { el.style.opacity = 0; tag.style.opacity = 0; return; }
 
   let html = '';
   tooltip.dataPoints.forEach((dp) => {
@@ -888,11 +1011,18 @@ function externalTooltipHandler(context) {
   el.style.opacity = 1;
   el.style.left = `${tooltip.caretX}px`;
   el.style.top = `${tooltip.caretY}px`;
+  // Phones: open the panel toward the middle of the chart so it never runs off the edge.
+  el.classList.toggle('flip', !!chart.$compact && tooltip.caretX > wrap.clientWidth * 0.5);
 
   const titleLines = tooltip.title || [];
   tag.textContent = titleLines.join(' ');
   tag.style.opacity = 1;
-  tag.style.left = `${tooltip.caretX}px`;
+  let tagX = tooltip.caretX;
+  if (chart.$compact) {
+    const half = tag.offsetWidth / 2;
+    tagX = Math.min(Math.max(tagX, half + 2), wrap.clientWidth - half - 2);
+  }
+  tag.style.left = `${tagX}px`;
   tag.style.top = `${chart.chartArea.bottom}px`;
 }
 
@@ -906,6 +1036,14 @@ function drawComboChart(d) {
   const ctx = document.getElementById('chart-combo').getContext('2d');
   if (state.charts.combo) state.charts.combo.destroy();
   const opts = baseChartOptions();
+
+  const compact = window.matchMedia(COMPACT_QUERY).matches;
+  const total = times.length;
+  const span = Math.min(COMPACT_SPAN_HOURS, total);
+  const maxMin = Math.max(0, total - span);
+  // Window starts at the beginning of yesterday, so today sits in the middle.
+  const homeMin = Math.min(maxMin, Math.max(0, d.todayIdx * 24 - COMPACT_LEAD_HOURS));
+  const win = { min: homeMin, max: homeMin + span };
 
   // Fade the two days prior to "now" so the eye reads them as history, not forecast.
   const fadeBefore = (liveColor, fadedColor) => ({
@@ -923,6 +1061,23 @@ function drawComboChart(d) {
 
   const temps = forecast.hourly.temperature_2m;
   const dews = forecast.hourly.dew_point_2m;
+  // Axes are pinned to the full 7-day range in compact mode. Left to auto-fit, Chart.js
+  // would rescale the y-axes to whatever is in view and the plot would jump while panning.
+  const finite = (arr) => arr.filter((v) => v != null && isFinite(v));
+  const tAll = finite(temps).concat(finite(dews));
+  const compactY = compact && tAll.length ? {
+    min: Math.floor((Math.min(...tAll) - 2) / 10) * 10,
+    max: Math.ceil((Math.max(...tAll) + 2) / 10) * 10,
+  } : null;
+  // Accumulated precip axis: fixed 0-8" until the week's total passes 8", then it grows.
+  const accumMax = Math.max(8, Math.ceil(Math.max(0, ...finite(cumulative))));
+  // Compact mode: date label sits at noon (centre of its day); midnight gets a divider.
+  // Desktop: one extra tick at the right edge labelled with the day after the last day shown.
+  const lastDay = times[total - 1].split('T')[0].split('-').map(Number);
+  const nextDay = new Date(Date.UTC(lastDay[0], lastDay[1] - 1, lastDay[2] + 1));
+  const eighthLabel = `${DOW_ABBR[nextDay.getUTCDay()]} ${String(nextDay.getUTCMonth() + 1).padStart(2, '0')}/${String(nextDay.getUTCDate()).padStart(2, '0')}`;
+  const noonTicks = dayTickIndices.map((i) => i + 12).filter((i) => i < total);
+  const tickFont = compact ? 11 : 10;
   const tooltipOrder = { Temperature: 0, 'Dew point': 1, 'Precip. %': 2, 'Accum. precip': 3 };
 
   state.charts.combo = new Chart(ctx, {
@@ -981,30 +1136,48 @@ function drawComboChart(d) {
         ...opts.scales,
         x: {
           ...opts.scales.x,
+          ...(compact ? { min: win.min, max: win.max } : {}),
           // Force the tick set to exactly the day-boundary indices — autoSkip picks
           // ticks by stride across ~170 hourly points and was landing on the blank
           // ones, silently hiding every date label.
-          afterBuildTicks: (scale) => { scale.ticks = dayTickIndices.map((i) => ({ value: i })); },
-          ticks: { ...opts.scales.x.ticks, autoSkip: false, callback: (value) => labels[value] || '' },
+          afterBuildTicks: (scale) => {
+            scale.ticks = compact
+              ? noonTicks.filter((i) => i - win.min >= LABEL_EDGE_HOURS && win.max - i >= LABEL_EDGE_HOURS).map((i) => ({ value: i }))
+              : dayTickIndices.concat([total - 1]).map((i) => ({ value: i }));
+          },
+          ticks: {
+            ...opts.scales.x.ticks, autoSkip: false,
+            font: { family: 'Courier Prime', size: tickFont },
+            // Day name stacked above the date (an array renders as multiple lines).
+            callback: (value) => {
+              const l = compact ? labels[value - 12] : (value === total - 1 ? eighthLabel : labels[value]);
+              return l ? l.split(' ') : '';
+            },
+          },
+          grid: compact ? { display: false } : opts.scales.x.grid,
+          afterFit: compact ? (scale) => { scale.paddingLeft = 0; scale.paddingRight = 0; } : undefined,
         },
         y: {
           position: 'left',
-          ticks: { stepSize: 5, color: 'rgba(42,37,32,0.6)', font: { family: 'Courier Prime', size: 10 }, callback: (v) => `${v}\u00b0` },
+          ...(compactY || {}),
+          ticks: { display: !compact, padding: compact ? 0 : 3, stepSize: compact ? 10 : 5, color: 'rgba(42,37,32,0.6)', font: { family: 'Courier Prime', size: tickFont }, callback: (v) => `${v}\u00b0` },
+          ...(compact ? { border: { display: false } } : {}),
           grid: {
+            ...(compact ? { drawTicks: false, tickLength: 0 } : {}),
             color: (c) => (Math.abs(c.tick.value % 10) < 0.01 ? 'rgba(42,37,32,0.22)' : 'rgba(42,37,32,0.08)'),
             lineWidth: (c) => (Math.abs(c.tick.value % 10) < 0.01 ? 1.5 : 0.6),
           },
         },
         y1: {
           position: 'right', min: 0, max: 100,
-          ticks: { color: '#4a90c2', font: { family: 'Courier Prime', size: 10 }, callback: (v) => `${v}%` },
+          ticks: { color: '#4a90c2', font: { family: 'Courier Prime', size: tickFont }, callback: (v) => `${v}%`, ...(compact ? { stepSize: 50, display: false } : {}) },
           grid: { display: false },
           // Nudges the boundary with y2 a little further right for breathing room.
-          afterFit: (scale) => { scale.width += 8; },
+          afterFit: (scale) => { if (!compact) scale.width += 8; },
         },
         y2: {
-          position: 'right', min: 0,
-          ticks: { color: '#1f4a66', font: { family: 'Courier Prime', size: 9 }, callback: (v) => `${v.toFixed(1)}"` },
+          position: 'right', min: 0, max: accumMax,
+          ticks: { color: '#1f4a66', font: { family: 'Courier Prime', size: compact ? 10 : 9 }, callback: (v) => `${v.toFixed(1)}"`, ...(compact ? { maxTicksLimit: 3, display: false } : (accumMax <= 8 ? { stepSize: 2 } : {})) },
           grid: { display: false },
         },
       },
@@ -1012,6 +1185,7 @@ function drawComboChart(d) {
         ...opts.plugins,
         nowLine: { index: nowIdx },
         dayNight: { bands: nightBands },
+        dayDivider: { indices: compact ? dayTickIndices : [] },
         tooltip: {
           enabled: false,
           external: externalTooltipHandler,
@@ -1021,6 +1195,109 @@ function drawComboChart(d) {
       },
     },
   });
+  state.charts.combo.$compact = compact;
+  setupChartPan(state.charts.combo, { compact, win, total, span, homeMin, maxMin });
+}
+
+// Drag-to-pan for the compact chart. The window is moved by rewriting scales.x.min/max
+// rather than scrolling a wide canvas, so the y-axes stay pinned on screen while the data
+// slides underneath. `touch-action: pan-y` hands vertical swipes back to the page.
+function setupChartPan(chart, { compact, win, total, span, homeMin, maxMin }) {
+  const canvas = chart.canvas;
+  const panEl = document.getElementById('chart-pan');
+  const thumb = document.getElementById('chart-pan-thumb');
+  const recenter = document.getElementById('chart-recenter');
+  const hint = panEl && panEl.querySelector('.chart-pan-hint');
+  // The canvas element is reused across redraws, so drop the previous chart's listeners.
+  if (canvas.$panAbort) canvas.$panAbort.abort();
+  canvas.$panAbort = null;
+  if (recenter) recenter.onclick = null;
+  if (!compact) {
+    canvas.style.touchAction = '';
+    canvas.removeAttribute('tabindex');
+    canvas.removeAttribute('role');
+    canvas.removeAttribute('aria-label');
+    return;
+  }
+
+  const ac = new AbortController();
+  canvas.$panAbort = ac;
+  const sig = { signal: ac.signal };
+  canvas.style.touchAction = 'pan-y';
+  canvas.tabIndex = 0;
+  canvas.setAttribute('role', 'img');
+  canvas.setAttribute('aria-label', 'Hourly temperature, dew point, precipitation chance and accumulated precipitation. Three days shown; use the left and right arrow keys or drag to scroll through the week.');
+  if (hint) hint.textContent = `Drag to scroll \u00b7 ${Math.round(span / 24)} of ${Math.round(total / 24)} days`;
+
+  const clamp = (v) => Math.min(maxMin, Math.max(0, Math.round(v)));
+  function setMin(m) {
+    const next = clamp(m);
+    if (next === win.min) return;
+    win.min = next; win.max = next + span;
+    chart.options.scales.x.min = win.min;
+    chart.options.scales.x.max = win.max;
+    chart.update('none');
+    syncIndicator();
+  }
+  function syncIndicator() {
+    if (thumb) {
+      thumb.style.width = `${(span / total) * 100}%`;
+      thumb.style.left = `${(win.min / total) * 100}%`;
+    }
+    if (recenter) recenter.hidden = win.min === homeMin;
+  }
+  function clearTooltip() {
+    chart.setActiveElements([]);
+    if (chart.tooltip) chart.tooltip.setActiveElements([], { x: 0, y: 0 });
+  }
+  syncIndicator();
+  if (recenter) recenter.onclick = () => setMin(homeMin);
+
+  let drag = null;
+  canvas.addEventListener('pointerdown', (e) => {
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    drag = { id: e.pointerId, x: e.clientX, min: win.min, moved: false };
+  }, sig);
+  canvas.addEventListener('pointermove', (e) => {
+    if (!drag || e.pointerId !== drag.id) return;
+    const dx = e.clientX - drag.x;
+    if (!drag.moved) {
+      if (Math.abs(dx) < 6) return;       // below this it's still a tap, not a drag
+      drag.moved = true;
+      chart.$dragging = true;
+      try { canvas.setPointerCapture(e.pointerId); } catch (_) { /* pointer already gone */ }
+      clearTooltip();
+    }
+    const area = chart.chartArea;
+    const hoursPerPx = span / (area.right - area.left);
+    setMin(drag.min - dx * hoursPerPx);
+  }, sig);
+  const endDrag = (e) => {
+    if (!drag || (e && e.pointerId !== drag.id)) return;
+    const wasMoved = drag.moved;
+    drag = null;
+    if (wasMoved) {
+      chart.$dragging = false;
+      clearTooltip();
+      chart.update('none');
+    }
+  };
+  canvas.addEventListener('pointerup', endDrag, sig);
+  canvas.addEventListener('pointercancel', endDrag, sig);
+  canvas.addEventListener('lostpointercapture', endDrag, sig);
+
+  canvas.addEventListener('keydown', (e) => {
+    const step = e.shiftKey ? 24 : 6;
+    if (e.key === 'ArrowLeft') { setMin(win.min - step); e.preventDefault(); }
+    else if (e.key === 'ArrowRight') { setMin(win.min + step); e.preventDefault(); }
+    else if (e.key === 'Home') { setMin(homeMin); e.preventDefault(); }
+  }, sig);
+  // Trackpads / tilt wheels: horizontal scroll pans, vertical scroll still scrolls the page.
+  canvas.addEventListener('wheel', (e) => {
+    if (Math.abs(e.deltaX) <= Math.abs(e.deltaY)) return;
+    setMin(win.min + e.deltaX / 12);
+    e.preventDefault();
+  }, { passive: false, signal: ac.signal });
 }
 
 /* ---------- init ---------- */
@@ -1039,3 +1316,9 @@ function init() {
   });
 }
 document.addEventListener('DOMContentLoaded', init);
+// Rotating a phone (or resizing a desktop window) across the breakpoint switches between
+// the 3-day pannable chart and the full 7-day chart.
+window.matchMedia(COMPACT_QUERY).addEventListener('change', () => {
+  const d = state.data[state.active];
+  if (d) drawComboChart(d);
+});
