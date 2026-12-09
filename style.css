@@ -18,6 +18,7 @@
   * { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }
 }
 
+html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
 html, body {
   margin: 0;
   background: var(--paper);
@@ -90,23 +91,20 @@ header.top { margin-bottom: 8px; }
 /* Plain full-width container — this used to be paired with "Next 24hrs" in a two-column
    split, but the trend layout needs more room than a half-width column gives, so both
    sections are full-width now. */
-/* ---------- synopsis icon column ---------- */
-/* A single merged cell to the left of the Temperature/Dew Point rows — one shared
-   "current conditions" icon rather than a per-row value, so it lives outside the
-   trend-block's own grid instead of trying to row-span inside it. */
-.synopsis-layout { display: flex; align-items: stretch; gap: 16px; }
-.synopsis-icon-col {
-  flex: 0 0 96px; display: flex; flex-direction: column; align-items: center;
-  padding-right: 16px;
-}
-.synopsis-layout .label {
+/* Column template shared by the Synopsis header row, both value rows, and the divider
+   overlay below. Defined once so the three can't drift apart (the overlay's lines only
+   land on the real column boundaries if its template matches exactly).
+   Order: row tag | previous | current | trend arrow | next | subsequent. The arrow column
+   is a fixed width since it only holds a single arrow (or the short word "Same"). */
+.trend-block { position: relative; --synopsis-cols: 150px 1fr 1fr 48px 1fr 1fr; }
+/* Wraps just the value rows (not the header row) so the divider overlay, which fills its
+   nearest positioned ancestor, starts at the first row instead of running up between
+   the column headings. */
+.trend-rows { position: relative; }
+.trend-block .label {
   font-size: 11px; letter-spacing: 0.1em; text-transform: uppercase; color: var(--muted);
   margin-bottom: 8px; font-family: var(--font-head); font-weight: 600; line-height: 1.4;
 }
-.condition-icon { flex: 1; width: 100%; min-height: 0; display: flex; align-items: center; justify-content: center; }
-.condition-icon svg { width: 44px; height: 88px; }
-.trend-block { position: relative; flex: 1; min-width: 0; }
-.synopsis-icon-col .label { text-align: center; margin: 0; }
 /* One continuous divider spanning the full block height, rather than a separate
    border-left per row that leaves visible gaps at the margins between rows. Positioned
    via an absolutely-positioned grid using the *exact same* column template as the real
@@ -117,11 +115,12 @@ header.top { margin-bottom: 8px; }
   pointer-events: none;
 }
 .trend-divider-overlay span { border-left: 1px solid var(--rule); height: 100%; }
-.trend-divider-overlay-main { grid-template-columns: 150px 1fr 1fr 1fr 1fr; column-gap: 16px; }
-.trend-divider-overlay-main .div-4 { grid-column: 4; }
+.trend-divider-overlay-main { grid-template-columns: var(--synopsis-cols); column-gap: 16px; }
+/* Hairlines before Previous, Next and Subsequent. */
+.trend-divider-overlay-main .div-2 { grid-column: 2; }
+.trend-divider-overlay-main .div-3 { grid-column: 3; }
 .trend-divider-overlay-main .div-5 { grid-column: 5; }
-.trend-divider-overlay-prev { grid-template-columns: 140px 1fr 1fr 1fr; column-gap: 16px; }
-.trend-divider-overlay-prev span { grid-column: 4; }
+.trend-divider-overlay-main .div-6 { grid-column: 6; }
 
 /* ---------- trend row ---------- */
 /* Five columns: row label, current reading, trend status, next extreme, subsequent
@@ -131,19 +130,15 @@ header.top { margin-bottom: 8px; }
    row's own width, not from any cell's content, so a value crossing a digit boundary —
    99° to 100° — changes nothing about where anything else sits. */
 .value.trend-row {
-  display: grid; grid-template-columns: 150px 1fr 1fr 1fr 1fr;
+  display: grid; grid-template-columns: var(--synopsis-cols);
   align-items: baseline; justify-items: center; column-gap: 16px; margin-top: 10px;
 }
 .trend-row.trend-row-second { margin-top: 22px; }
-.trend-row #trend-current, .trend-row #trend-target,
-.trend-row #trend-dew-current, .trend-row #trend-dew-target { font-weight: 700; }
+.trend-row #trend-current, .trend-row #trend-dew-current { font-weight: 700; }
 #trend-current { font-size: 52px; }
-/* Next Extrema sits halfway in size between Current Conditions and Subsequent Extrema. */
-#trend-target { font-size: 39px; }
 /* Dew point's current/target numbers read a couple points smaller than temperature's,
    as a deliberate secondary-emphasis cue rather than a jitter-prevention concern. */
 #trend-dew-current { font-size: 50px; }
-#trend-dew-target { font-size: 38px; }
 /* min-width:0 stops a long value/status text from forcing its 1fr track wider than its
    share — the default grid-item minimum is its content's width, which would otherwise
    let column widths shift with content length despite the 1fr sizing. */
@@ -156,12 +151,16 @@ header.top { margin-bottom: 8px; }
 /* Fixed px rather than em — these used to be relative to a row-level font-size that no
    longer exists now that #trend-current/#trend-target set their own sizes directly, so
    the em values were silently resolving against a tiny inherited default instead. */
+/* The one shared style for every extrema value — Previous, Next and Subsequent, for both
+   Temperature and Dew Point — so changing this single font-size resizes all of them
+   together. (Current Conditions keeps its own larger size above.) */
 .trend-zone-other { font-weight: 700; font-size: 26px; text-align: center; }
+.trend-prev-sep { color: var(--muted); font-weight: 400; font-size: 26px; }
 .trend-other-time {
   font-family: var(--font-mono); font-size: 16px; color: var(--muted); font-weight: 400;
 }
 .trend-header-row {
-  display: grid; grid-template-columns: 150px 1fr 1fr 1fr 1fr;
+  display: grid; grid-template-columns: var(--synopsis-cols);
   align-items: baseline; column-gap: 16px; margin-bottom: 6px;
 }
 .trend-header-row .label { margin: 0; text-align: center; }
@@ -173,43 +172,45 @@ header.top { margin-bottom: 8px; }
   font-family: var(--font-head); font-size: 15px; text-transform: uppercase; letter-spacing: 0.06em;
   color: var(--ink-soft); font-weight: 600; white-space: nowrap; min-width: 0;
 }
-
-/* ---------- previous extrema ---------- */
-/* Same visual language as the trend row (same tag column width, same fonts/colors),
-   but only three columns since there's no arrow/phrase/"other" here — just the tag and
-   two lookback windows, each showing a high/low pair. A fourth column, set off by a
-   divider, carries one supplementary single-value stat per row instead of a pair. */
-.prev-extrema-header {
-  display: grid; grid-template-columns: 140px 1fr 1fr 1fr; column-gap: 16px; margin-bottom: 6px;
-}
-.prev-extrema-header .label { text-align: center; margin: 0; white-space: nowrap; }
-.prev-extrema-header .label:first-child { text-align: left; }
-.value.prev-extrema-row { grid-template-columns: 140px 1fr 1fr 1fr; }
-.prev-extrema-pair {
-  display: flex; align-items: baseline; justify-content: center; gap: 6px; font-size: 23.4px;
-  white-space: nowrap;
-}
-.prev-extrema-val { font-family: var(--font-mono); font-weight: 400; white-space: nowrap; }
-.prev-extrema-sep { color: var(--muted); font-weight: 400; }
-.prev-extrema-divided { padding-left: 16px; box-sizing: border-box; }
-/* The fourth column's cells hold a single label+value pair (not a high/low pair), laid
-   out like an Instruments tile: label on the left, value on the right, one line. */
-.prev-extrema-solo {
-  display: flex; align-items: baseline; justify-content: space-between; gap: 8px;
-  width: 100%; white-space: nowrap; box-sizing: border-box; font-size: 0.45em;
-}
-.prev-extrema-label {
-  font-family: var(--font-head); font-size: 11px; color: var(--ink-soft); font-weight: 600;
-}
-/* 2pt smaller than the 23.4px (0.45em of the 52px row) these would otherwise inherit. */
-#prev-precip-48h, #prev-pressure-cat { font-size: 19.4px; }
+/* Trend arrow (replaces the "Trending up/down" text). Drawn with currentColor so it
+   follows the status color; the 3px lift centers it on the big numerals' cap height
+   rather than letting its bottom edge sit exactly on the baseline. */
+.trend-arrow { width: 30px; height: 30px; display: inline-block; transform: translateY(-3px); }
 
 /* ---------- chart section ---------- */
 .chart-note { font-size: 12px; color: var(--muted); margin: 2px 0 16px; font-family: var(--font-mono); }
 .legend { font-family: var(--font-mono); font-size: 11px; color: var(--ink-soft); display: flex; gap: 18px; margin-bottom: 4px; flex-wrap: wrap; }
 .legend .swatch { display: inline-block; width: 14px; border-bottom: 2px solid; margin-right: 5px; transform: translateY(-3px); }
 .legend .swatch.dashed { border-bottom-style: dashed; }
-.legend .swatch.dotted { border-bottom-style: dotted; border-bottom-width: 3px; }
+/* Temperature: the same palette stops as tempToColor() (TEMP_GRADIENT_STOPS in app.js),
+   positioned proportionally across the 15°F–100°F range, so the swatch is a true ramp. */
+.legend .swatch.gradient {
+  width: 28px; height: 3px; border-bottom: none;
+  background: linear-gradient(to right,
+    #1a3a7a 0%, #68aad8 20%, #609c5c 52%, #dcc43f 62%,
+    #e38a33 73%, #c13c2d 83%, #803a8a 100%);
+  transform: translateY(-2px);
+}
+/* Dew point: the chart colors the dashed line with dewToColor(), which maps 40–75°F onto
+   the same temperature palette, so this swatch is that ramp rather than a flat purple.
+   Stops are the temperature palette's colors evaluated at the dew range's positions.
+   The mask cuts the ramp into 3px dashes with 3px gaps, matching borderDash [3, 3]. */
+.legend .swatch.dew {
+  width: 28px; height: 1.5px; border-bottom: none;
+  background: linear-gradient(to right,
+    #1a3a7a 0%, #68aad8 24%, #609c5c 62%, #dcc43f 75%,
+    #e38a33 87%, #c13c2d 100%);
+  -webkit-mask-image: repeating-linear-gradient(to right, #000 0 3px, transparent 3px 6px);
+          mask-image: repeating-linear-gradient(to right, #000 0 3px, transparent 3px 6px);
+  transform: translateY(-2px);
+}
+/* Accum. precip: matches the chart's borderDash [1,2] with a 1.25px round-capped line.
+   Each dash is 1px plus round caps (~2.25px drawn), with a 0.75px gap, so the period is 3px. */
+.legend .swatch.accum {
+  width: 14px; height: 1.25px; border-bottom: none;
+  background: repeating-linear-gradient(to right, #1f4a66 0 2.25px, transparent 2.25px 3px);
+  transform: translateY(-3px);
+}
 .legend .swatch.fill { height: 8px; border-bottom: none; opacity: 0.55; transform: translateY(0); }
 .chart-canvas-wrap { height: 260px; margin-top: 6px; position: relative; }
 
@@ -278,3 +279,118 @@ header.top { margin-bottom: 8px; }
   margin: 14px 0 0; font-size: 11px; color: var(--muted); line-height: 1.65; font-family: var(--font-head);
 }
 .foot-note a { color: var(--slate); text-decoration: none; border-bottom: 1px solid currentColor; }
+
+
+/* ---------- chart pan indicator (shown on phones only) ---------- */
+.chart-pan { display: none; }
+.fw-tooltip.flip { transform: translate(calc(-100% - 14px), -110%); }
+
+/* =====================================================================
+   Phone layout (<= 720px). Keep this breakpoint in sync with COMPACT_QUERY in app.js.
+   ===================================================================== */
+@media (max-width: 720px) {
+  .wrap {
+    padding: 20px max(16px, env(safe-area-inset-right)) calc(28px + env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left));
+  }
+  .title-block-intro h1 { font-size: 24px; }
+  hr.rule { margin-bottom: 20px; }
+  section { margin-bottom: 28px; }
+  .sec-head h2 { font-size: 12px; }
+  .sec-head .sec-updated { font-size: 11px; }
+
+  /* Location tabs: one swipeable strip instead of wrapping onto several lines, with
+     44px-tall tap targets and the active tab scrolled into view by app.js. */
+  .tabs {
+    flex-wrap: nowrap; gap: 22px; align-items: flex-start; margin: 14px -16px 0; padding: 0 16px;
+    overflow-x: auto; overscroll-behavior-x: contain; scroll-snap-type: x proximity;
+    scrollbar-width: none; -webkit-overflow-scrolling: touch;
+  }
+  .tabs::-webkit-scrollbar { display: none; }
+  .tab {
+    flex: 0 0 auto; min-height: 48px; padding: 8px 0 6px; scroll-snap-align: center;
+    white-space: nowrap; text-align: left; margin-bottom: -1px;
+  }
+  .tab .tab-coord { font-size: 11px; }
+
+  /* ----- Synopsis: one card per measurement instead of a 6-column table ----- */
+  .trend-header-row, .trend-divider-overlay { display: none; }
+  .value.trend-row {
+    display: flex; flex-wrap: wrap; align-items: baseline; justify-items: unset;
+    column-gap: 0; margin-top: 14px;
+    padding-bottom: 14px; border-bottom: 1px solid var(--rule-soft);
+  }
+  .trend-row.trend-row-second { margin-top: 14px; }
+  .value.trend-row:last-child { border-bottom: none; }
+  .trend-tag { order: 0; flex: 0 0 100%; margin-bottom: 2px; font-size: 12px; }
+  .trend-tag::after { content: "\0000a0\0000b7\0000a0Current"; color: var(--muted); font-weight: 400; letter-spacing: 0.04em; }
+  .trend-row > #trend-current, .trend-row > #trend-dew-current { order: 1; }
+  #trend-current { font-size: 52px; line-height: 1.05; }
+  #trend-dew-current { font-size: 52px; line-height: 1.05; }
+  .trend-row > .trend-status { order: 2; margin-left: 10px; }
+  /* Forces the three extrema cells onto their own line below the current reading. */
+  .value.trend-row::after { content: ""; order: 3; flex: 0 0 100%; height: 10px; }
+  .trend-arrow { width: 32px; height: 32px; }
+
+  .synopsis-cell {
+    order: 4; flex: 1 1 20%; min-width: 0; padding: 0 0 0 12px; width: auto;
+    flex-wrap: wrap; justify-content: flex-start; align-items: baseline; gap: 0 5px;
+    overflow: visible; border-left: 1px solid var(--rule);
+  }
+  .trend-cell-prev { flex-grow: 1.6; padding-left: 0; border-left: none; }
+  .synopsis-cell::before {
+    content: attr(data-label); flex: 0 0 100%; margin-bottom: 3px;
+    font-size: 11px; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase;
+    color: var(--muted); font-family: var(--font-head);
+  }
+  .trend-zone-other, .trend-prev-sep { font-size: 22px; }
+  .trend-other-time { font-size: 14px; }
+
+  /* ----- chart ----- */
+  .legend { gap: 6px 16px; font-size: 12px; margin-bottom: 8px; }
+  .chart-canvas-wrap { height: 200px; margin-top: 4px; }
+  .fw-tooltip { font-size: 13px; padding: 6px 10px; }
+  .fw-x-tag { font-size: 12px; }
+  canvas#chart-combo { touch-action: pan-y; -webkit-tap-highlight-color: transparent; }
+  canvas#chart-combo:focus-visible { outline: 2px solid var(--slate); outline-offset: 2px; }
+
+  .chart-pan { display: block; margin-top: 10px; }
+  .chart-pan-track { position: relative; height: 4px; background: var(--rule-soft); border-radius: 2px; }
+  .chart-pan-thumb {
+    position: absolute; top: 0; bottom: 0; background: var(--ink-soft); border-radius: 2px; opacity: 0.7;
+  }
+  .chart-pan-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 44px; }
+  .chart-pan-hint { font-family: var(--font-mono); font-size: 11px; color: var(--muted); }
+  .chart-recenter {
+    min-height: 44px; padding: 0 14px; margin-right: -14px; background: none; border: none; cursor: pointer;
+    font-family: var(--font-head); font-size: 12px; font-weight: 600; letter-spacing: 0.08em;
+    text-transform: uppercase; color: var(--rust);
+  }
+  .chart-recenter[hidden] { display: none; }
+  .chart-recenter:focus-visible, .tab:focus-visible { outline: 2px solid var(--slate); outline-offset: 2px; }
+
+  /* ----- instruments: two columns, label stacked over value so nothing truncates ----- */
+  .tiles { grid-template-columns: repeat(2, 1fr); column-gap: 20px; }
+  .tile { flex-direction: column; justify-content: flex-start; align-items: flex-start; gap: 3px; padding: 12px 0; }
+  .tile .tile-label { font-size: 12px; }
+  .tile .tile-value { font-size: 17px; white-space: normal; }
+  .tile-main { align-items: flex-start; }
+  .tile .tile-sub { font-size: 11px; }
+
+  .foot-note { font-size: 12px; }
+}
+
+@media (max-width: 360px) {
+  .wrap { padding-left: max(12px, env(safe-area-inset-left)); padding-right: max(12px, env(safe-area-inset-right)); }
+  .tabs { margin-left: -12px; margin-right: -12px; padding: 0 12px; }
+  #trend-current, #trend-dew-current { font-size: 46px; }
+  .trend-zone-other, .trend-prev-sep { font-size: 20px; }
+  .tiles { column-gap: 14px; }
+  .synopsis-cell { padding-left: 8px; gap: 0 3px; }
+  .trend-other-time { font-size: 13px; }
+}
+
+.legend-group { display: inline-flex; gap: 18px; flex-wrap: nowrap; white-space: nowrap; }
+@media (max-width: 720px) { .legend-group { gap: 16px; } }
+
+.first-section { margin-top: 28px; }
+@media (max-width: 720px) { .first-section { margin-top: 22px; } }
