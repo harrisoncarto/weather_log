@@ -2,27 +2,8 @@
 <html lang="en">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=920">
-<script>
-// A fixed viewport width forces desktop-style layout on mobile, but doesn't come with
-// an automatic "zoom to fit the screen" — the browser needs a specific scale number,
-// and the right number is different for every device. This computes it from the
-// actual screen width at load time, so the page opens already fitted full-width
-// instead of zoomed in, while still leaving pinch-zoom free to zoom in further.
-(function () {
-  var LAYOUT_WIDTH = 920;
-  var meta = document.querySelector('meta[name="viewport"]');
-  function fitToWidth() {
-    var scale = window.innerWidth / LAYOUT_WIDTH;
-    if (meta) {
-      meta.setAttribute('content', 'width=' + LAYOUT_WIDTH + ', initial-scale=' + scale + ', minimum-scale=' + scale + ', maximum-scale=5');
-    }
-  }
-  fitToWidth();
-  window.addEventListener('resize', fitToWidth);
-  window.addEventListener('orientationchange', fitToWidth);
-})();
-</script>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#f2ecdc">
 <title>Weather Log</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Archivo:wght@400;500;600;700&family=Courier+Prime:wght@400;700&display=swap" rel="stylesheet">
@@ -33,83 +14,86 @@
 
   <header class="top">
     <div class="title-block-intro">
-      <p class="eyebrow">Current conditions &amp; 168&#8209;hour trace</p>
       <h1>Weather Log</h1>
-      <p class="sub">NBM &middot; GFS+HRRR &middot; Open&#8209;Meteo AQ</p>
     </div>
 
-    <div class="tabs">
-      <button class="tab is-active" data-loc="sc">
+    <div class="tabs" role="tablist" aria-label="Location">
+      <button role="tab" aria-selected="true" class="tab is-active" data-loc="sc">
         State College, PA
         <span class="tab-coord">40.7934&deg;N&nbsp;&nbsp;77.8600&deg;W</span>
       </button>
-      <button class="tab" data-loc="dc">
+      <button role="tab" aria-selected="false" class="tab" data-loc="dc">
         Washington, DC
         <span class="tab-coord">38.9072&deg;N&nbsp;&nbsp;77.0369&deg;W</span>
       </button>
-      <button class="tab" data-loc="hopatcong">
+      <button role="tab" aria-selected="false" class="tab" data-loc="hopatcong">
         Lake Hopatcong, NJ
         <span class="tab-coord">40.9601&deg;N&nbsp;&nbsp;74.6501&deg;W</span>
       </button>
-      <button class="tab" data-loc="ny">
+      <button role="tab" aria-selected="false" class="tab" data-loc="ny">
         New York, NY
         <span class="tab-coord">40.7128&deg;N&nbsp;&nbsp;74.0060&deg;W</span>
       </button>
-      <button class="tab" data-loc="austin">
+      <button role="tab" aria-selected="false" class="tab" data-loc="austin">
         Austin, TX
         <span class="tab-coord">30.2672&deg;N&nbsp;&nbsp;97.7431&deg;W</span>
       </button>
-      <button class="tab" data-loc="philly">
-        Philadelphia, PA
-        <span class="tab-coord">39.9526&deg;N&nbsp;&nbsp;75.1652&deg;W</span>
+      <button role="tab" aria-selected="false" class="tab" data-loc="seattle">
+        Seattle, WA
+        <span class="tab-coord">47.6062&deg;N&nbsp;&nbsp;122.3321&deg;W</span>
       </button>
     </div>
   </header>
 
-  <hr class="rule">
-
-  <section>
+  <section class="first-section">
     <div class="sec-head"><span class="num">01</span><h2>Synopsis</h2><span class="sec-updated">&mdash; Updated <span id="updated">&hellip;</span></span></div>
-    <div class="synopsis-layout">
-      <div class="synopsis-icon-col">
+    <div class="trend-block">
+      <div class="trend-header-row">
+        <span class="label"></span>
+        <span class="label synopsis-cell">Yesterday&rsquo;s<br>Extrema</span>
         <span class="label">Current<br>Conditions</span>
-        <div class="condition-icon" id="condition-icon"></div>
+        <span class="label"></span>
+        <span class="label synopsis-cell">Next<br>Extrema</span>
+        <span class="label synopsis-cell">Subsequent<br>Extrema</span>
       </div>
-      <div class="trend-block">
-        <div class="trend-divider-overlay trend-divider-overlay-main" aria-hidden="true"><span class="div-4"></span><span class="div-5"></span></div>
-        <div class="trend-header-row">
-          <span class="label"></span>
-          <span class="label"></span>
-          <span class="label"></span>
-          <span class="label synopsis-cell">Next<br>Extrema</span>
-          <span class="label synopsis-cell">Subsequent<br>Extrema</span>
-        </div>
+      <div class="trend-rows">
+        <div class="trend-divider-overlay trend-divider-overlay-main" aria-hidden="true"><span class="div-2"></span><span class="div-3"></span><span class="div-5"></span><span class="div-6"></span></div>
         <div class="value trend-row">
-        <span class="trend-tag">Temperature</span>
-        <span class="trend-zone-value" id="trend-current">&hellip;</span>
-        <span class="trend-status" id="trend-status">&hellip;</span>
-        <span class="trend-zone-other-wrap synopsis-cell">
-          <span class="trend-zone-value" id="trend-target">&hellip;</span>
-          <span class="trend-other-time" id="trend-target-time">&hellip;</span>
-        </span>
-        <span class="trend-zone-other-wrap synopsis-cell">
-          <span class="trend-zone-value trend-zone-other" id="trend-other">&hellip;</span>
-          <span class="trend-other-time" id="trend-other-time">&hellip;</span>
-        </span>
-      </div>
-      <div class="value trend-row trend-row-second">
-        <span class="trend-tag">Dew Point</span>
-        <span class="trend-zone-value" id="trend-dew-current">&hellip;</span>
-        <span class="trend-status" id="trend-dew-status">&hellip;</span>
-        <span class="trend-zone-other-wrap synopsis-cell">
-          <span class="trend-zone-value" id="trend-dew-target">&hellip;</span>
-          <span class="trend-other-time" id="trend-dew-target-time">&hellip;</span>
-        </span>
-        <span class="trend-zone-other-wrap synopsis-cell">
-          <span class="trend-zone-value trend-zone-other" id="trend-dew-other">&hellip;</span>
-          <span class="trend-other-time" id="trend-dew-other-time">&hellip;</span>
-        </span>
-      </div>
+          <span class="trend-tag">Temperature</span>
+          <span class="trend-zone-other-wrap synopsis-cell trend-cell-prev" data-label="Yesterday&rsquo;s">
+            <span class="trend-zone-value trend-zone-other" id="trend-prev-high">&hellip;</span>
+            <span class="trend-prev-sep">/</span>
+            <span class="trend-zone-value trend-zone-other" id="trend-prev-low">&hellip;</span>
+          </span>
+          <span class="trend-zone-value" id="trend-current">&hellip;</span>
+          <span class="trend-status" id="trend-status">&hellip;</span>
+          <span class="trend-zone-other-wrap synopsis-cell trend-cell-next" data-label="Next">
+            <span class="trend-zone-value trend-zone-other" id="trend-target">&hellip;</span>
+            <span class="trend-other-time" id="trend-target-time">&hellip;</span>
+          </span>
+          <span class="trend-zone-other-wrap synopsis-cell trend-cell-sub" data-label="Subsequent">
+            <span class="trend-zone-value trend-zone-other" id="trend-other">&hellip;</span>
+            <span class="trend-other-time" id="trend-other-time">&hellip;</span>
+          </span>
+        </div>
+        <div class="value trend-row trend-row-second">
+          <span class="trend-tag">Dew Point</span>
+          <span class="trend-zone-other-wrap synopsis-cell trend-cell-prev" data-label="Yesterday&rsquo;s">
+            <span class="trend-zone-value trend-zone-other" id="trend-dew-prev-high">&hellip;</span>
+            <span class="trend-prev-sep">/</span>
+            <span class="trend-zone-value trend-zone-other" id="trend-dew-prev-low">&hellip;</span>
+          </span>
+          <span class="trend-zone-value" id="trend-dew-current">&hellip;</span>
+          <span class="trend-status" id="trend-dew-status">&hellip;</span>
+          <span class="trend-zone-other-wrap synopsis-cell trend-cell-next" data-label="Next">
+            <span class="trend-zone-value trend-zone-other" id="trend-dew-target">&hellip;</span>
+            <span class="trend-other-time" id="trend-dew-target-time">&hellip;</span>
+          </span>
+          <span class="trend-zone-other-wrap synopsis-cell trend-cell-sub" data-label="Subsequent">
+            <span class="trend-zone-value trend-zone-other" id="trend-dew-other">&hellip;</span>
+            <span class="trend-other-time" id="trend-dew-other-time">&hellip;</span>
+          </span>
+        </div>
       </div>
     </div>
   </section>
@@ -119,59 +103,19 @@
   <section>
     <div class="sec-head"><span class="num">02</span><h2>Temperature, Dew Point &amp; Precipitation</h2></div>
     <div class="legend">
-      <span><span class="swatch" style="border-color:#b3502f"></span>Temperature</span>
-      <span><span class="swatch dashed" style="border-color:#7a4f96"></span>Dew point</span>
-      <span><span class="swatch fill" style="background:#4a90c2"></span>Precip. %</span>
-      <span><span class="swatch dotted" style="border-color:#1f4a66"></span>Accum. precip.</span>
+      <span><span class="swatch gradient"></span>Temperature</span>
+      <span><span class="swatch dew"></span>Dew point</span>
+      <span class="legend-group">
+        <span><span class="swatch fill" style="background:#4a90c2"></span>Precip. %</span>
+        <span><span class="swatch accum"></span>Accum. precip. %</span>
+      </span>
     </div>
-    <div class="chart-canvas-wrap"><canvas id="chart-combo"></canvas></div>
-  </section>
-
-  <hr class="rule">
-
-  <section>
-    <div class="sec-head"><span class="num">03</span><h2>Previous Extrema</h2></div>
-    <div class="trend-block">
-      <div class="trend-divider-overlay trend-divider-overlay-prev" aria-hidden="true"><span></span></div>
-      <div class="prev-extrema-header">
-        <span class="label"></span>
-        <span class="label">Past 0&ndash;24h</span>
-        <span class="label">Past 24&ndash;48h</span>
-        <span class="label prev-extrema-divided">Past 0&ndash;48h</span>
-      </div>
-      <div class="value trend-row prev-extrema-row">
-        <span class="trend-tag">Temp</span>
-        <span class="prev-extrema-pair">
-          <span class="prev-extrema-val" id="prev-temp-24h-high">&hellip;</span>
-          <span class="prev-extrema-sep">/</span>
-          <span class="prev-extrema-val" id="prev-temp-24h-low">&hellip;</span>
-        </span>
-        <span class="prev-extrema-pair">
-          <span class="prev-extrema-val" id="prev-temp-48h-high">&hellip;</span>
-          <span class="prev-extrema-sep">/</span>
-          <span class="prev-extrema-val" id="prev-temp-48h-low">&hellip;</span>
-        </span>
-        <span class="prev-extrema-solo prev-extrema-divided">
-          <span class="prev-extrema-label">Precip. Total</span>
-          <span class="prev-extrema-val" id="prev-precip-48h">&hellip;</span>
-        </span>
-      </div>
-      <div class="value trend-row prev-extrema-row trend-row-second">
-        <span class="trend-tag">Dew</span>
-        <span class="prev-extrema-pair">
-          <span class="prev-extrema-val" id="prev-dew-24h-high">&hellip;</span>
-          <span class="prev-extrema-sep">/</span>
-          <span class="prev-extrema-val" id="prev-dew-24h-low">&hellip;</span>
-        </span>
-        <span class="prev-extrema-pair">
-          <span class="prev-extrema-val" id="prev-dew-48h-high">&hellip;</span>
-          <span class="prev-extrema-sep">/</span>
-          <span class="prev-extrema-val" id="prev-dew-48h-low">&hellip;</span>
-        </span>
-        <span class="prev-extrema-solo prev-extrema-divided">
-          <span class="prev-extrema-label">Pressure</span>
-          <span class="prev-extrema-val" id="prev-pressure-cat">&hellip;</span>
-        </span>
+    <div class="chart-canvas-wrap" id="chart-wrap"><canvas id="chart-combo"></canvas></div>
+    <div class="chart-pan" id="chart-pan">
+      <div class="chart-pan-track" aria-hidden="true"><span class="chart-pan-thumb" id="chart-pan-thumb"></span></div>
+      <div class="chart-pan-row">
+        <span class="chart-pan-hint">Drag to scroll &middot; 3 of 7 days</span>
+        <button type="button" class="chart-recenter" id="chart-recenter" hidden>Back to today</button>
       </div>
     </div>
   </section>
@@ -179,22 +123,22 @@
   <hr class="rule">
 
   <section>
-    <div class="sec-head"><span class="num">04</span><h2>Instruments</h2></div>
+    <div class="sec-head"><span class="num">03</span><h2>Instruments</h2></div>
     <div class="tiles">
       <div class="tile" data-tile="feels"><span class="tile-label">Feels like</span><span class="tile-value">&hellip;</span></div>
       <div class="tile" data-tile="normal">
-        <span class="tile-label">vs. 5yr average</span>
-        <span class="tile-value">&hellip;</span>
-      </div>
-      <div class="tile" data-tile="humidity"><span class="tile-label">Humidity</span><span class="tile-value">&hellip;</span></div>
-      <div class="tile" data-tile="pressure">
-        <span class="tile-label">Pressure</span>
+        <span class="tile-label">vs. 30yr average</span>
         <span class="tile-value">&hellip;</span>
       </div>
       <div class="tile" data-tile="uv">
         <span class="tile-label">UV index</span>
         <span class="tile-value">&hellip;</span>
       </div>
+      <div class="tile" data-tile="pressure">
+        <span class="tile-label">Pressure</span>
+        <span class="tile-value">&hellip;</span>
+      </div>
+      <div class="tile" data-tile="humidity"><span class="tile-label">Humidity</span><span class="tile-value">&hellip;</span></div>
       <div class="tile" data-tile="visibility"><span class="tile-label">Visibility</span><span class="tile-value">&hellip;</span></div>
       <div class="tile" data-tile="wind"><span class="tile-label">Wind</span><span class="tile-value">&hellip;</span></div>
       <div class="tile" data-tile="windGusts"><span class="tile-label">Wind gusts</span><span class="tile-value">&hellip;</span></div>
@@ -214,15 +158,7 @@
   </section>
 
   <footer>
-    <div class="titleblock">
-      <div class="tb-row">
-        <div class="tb-cell"><span class="tb-label">Sheet</span><span class="tb-value">Wx&#8209;Log&#8209;01</span></div>
-        <div class="tb-cell"><span class="tb-label">Station</span><span class="tb-value" id="tb-station">&hellip;</span></div>
-        <div class="tb-cell"><span class="tb-label">Scale</span><span class="tb-value">Hourly Trace</span></div>
-        <div class="tb-cell"><span class="tb-label">Rev</span><span class="tb-value">A</span></div>
-      </div>
-    </div>
-    <p class="foot-note">Temperature, dew point, and their high/low/trend figures all come from the same GFS+HRRR blend driving the chart, so the numbers always agree with what the line is doing. Precipitation probability and remaining instruments run on the same source. Air quality from <a href="https://open-meteo.com" target="_blank" rel="noopener">Open&#8209;Meteo</a>. Moon rise/set/phase computed locally from standard low&#8209;precision lunar formulas. &ldquo;vs. 5yr average&rdquo; compares today's forecast high to the 5&#8209;year average for this calendar date. Dew point is shown rather than WBGT, since it's directly modeled. Expect some drift from any single other app &mdash; every provider blends and corrects differently, more so in complex terrain with fewer nearby stations.</p>
+    <p class="foot-note">Temperature, dew point, and their high/low/trend figures, precipitation probability, and remaining instruments are all computed from a blend of <a href="https://www.ncei.noaa.gov/products/weather-climate-models/global-forecast" target="_blank" rel="noopener">GFS</a>+<a href="https://rapidrefresh.noaa.gov/hrrr/" target="_blank" rel="noopener">HRRR</a>. Air quality from <a href="https://open-meteo.com" target="_blank" rel="noopener">Open&#8209;Meteo</a>. Moon rise/set/phase computed locally from standard low&#8209;precision lunar formulas. &ldquo;vs. 30yr average&rdquo; comes from Open&#8209;Meteo&rsquo;s historical archive. Dew point is shown rather than WBGT, since it&rsquo;s directly modeled.</p>
   </footer>
 
 </div>
